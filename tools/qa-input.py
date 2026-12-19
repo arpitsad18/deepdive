@@ -9,7 +9,7 @@ absolute pointer and keyboard through /dev/uinput, then runs a short script
 from stdin. It is never loaded by the app itself.
 
 Usage:
-  printf 'move 1724 930\nsleep 0.8\ntype Hello\nkey ENTER\n' | python3 tools/qa-input.py
+  printf 'move 1724 1000\nsleep 0.8\ntype Hello\nkey ENTER\n' | python3 tools/qa-input.py
 
 Commands:
   move X Y       absolute pointer position in screen pixels

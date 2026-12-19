@@ -86,7 +86,14 @@ function setWhaleState(next) {
   else mascot.setAttribute('state', next)
 }
 
+const voiceStatus = document.getElementById('voiceStatus')
+const memoryDialog = document.getElementById('memoryDialog')
+const memoryText = document.getElementById('memoryText')
+let inspecting = false
+
 function computeWhaleState() {
+  if (!voiceStatus.hidden) return 'listening'
+  if (inspecting && state.activityKind === 'tool') return 'hover'
   const t = now()
   if (t < state.pokeUntil) return 'poked'
   if (t < state.errorUntil) return 'error'
@@ -543,7 +550,7 @@ function positionSettingsPanel() {
   if (stageRect.height === 0) return
   const top = Math.max(72, Math.round(inputRect.bottom - stageRect.top + 8))
   settingsPanel.style.top = `${top}px`
-  settingsPanel.style.maxHeight = `${Math.max(120, Math.round(stageRect.height - top - 8))}px`
+  settingsPanel.style.maxHeight = `${Math.max(0, Math.round(stageRect.height - top - 8))}px`
 }
 
 function openSettings() {
@@ -655,6 +662,7 @@ function handleBridgeEvent(event) {
 
   switch (event.type) {
     case 'activity': {
+      inspecting = event.tool === 'look_at_screen' || event.tool === 'annotate_screen'
       const kind = typeof event.kind === 'string' ? event.kind : 'idle'
       if (kind === 'idle') {
         state.activityKind = null
@@ -807,7 +815,57 @@ function installFallbackMascot() {
   })
 }
 
+function addDraft(text) {
+  const draft = promptEl.value ? promptEl.value + '\n' + text : text
+  if (draft.length > promptEl.maxLength) return showInputError('Draft exceeds 8,000 characters.')
+  promptEl.value = draft
+  onInput()
+  void focusPrompt()
+}
+
 function wireEvents() {
+  api.onAction(async ({ action, text }) => {
+    if (action === 'draft') addDraft(text)
+    if (action === 'voice') {
+      voiceStatus.hidden = !text
+      voiceStatus.textContent = text
+      refreshWhale()
+    }
+    if (action === 'memory') {
+      cancelDwellFocus()
+      clearTimeout(hideTimer)
+      await api.focusPet()
+      memoryText.value = text
+      memoryDialog.returnValue = ''
+      memoryDialog.showModal()
+      memoryText.focus()
+    }
+  })
+  memoryDialog.addEventListener('close', async () => {
+    if (memoryDialog.returnValue === 'save') {
+      try { await api.saveMemory(memoryText.value) }
+      catch { showInputError('Could not save your preference.') }
+    }
+    memoryText.value = ''
+    if (state.inputVisible) void focusPrompt()
+    else api.blurPet()
+  })
+  document.addEventListener('dragover', event => event.preventDefault())
+  document.addEventListener('drop', async event => {
+    event.preventDefault()
+    if (memoryDialog.open) return
+    const files = event.dataTransfer?.files
+    if (files?.length !== 1 || !/\.(txt|md|csv|json|log)$/i.test(files[0].name)) {
+      return showInputError('Drop one TXT, MD, CSV, JSON or LOG file.')
+    }
+    const file = files[0]
+    if (file.size > 32000) return showInputError('Drop a shorter text excerpt.')
+    try {
+      const text = await file.text()
+      if (!text.trim() || /[\0\uFFFD]/.test(text)) return showInputError('Expected readable UTF-8 text.')
+      addDraft('Document (' + file.name + '):\n' + text + '\n\n')
+    } catch { showInputError('Could not read this file.') }
+  })
   petHit.addEventListener('pointerenter', onPetEnter)
   petHit.addEventListener('pointermove', onPetMove)
   petHit.addEventListener('pointerleave', onPetLeave)
@@ -902,7 +960,8 @@ function wireEvents() {
     const centerY = rect.top + rect.height * 0.5
     const dx = clamp((position.x - centerX) / (rect.width * 0.7), -1, 1)
     const dy = clamp((position.y - centerY) / (rect.height * 0.7), -1, 1)
-    callMascot('setGaze', dx, dy)
+    if (inspecting && state.activityKind === 'tool') callMascot('setGaze', -0.7, -0.8)
+    else callMascot('setGaze', dx, dy)
   })
 }
 

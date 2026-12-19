@@ -53,7 +53,7 @@ const STATE_LABELS = {
  */
 const STATE_CONFIG = {
   idle: {
-    bobAmp: 3.2, bobSpeed: 1.5, breathe: 0.008,
+    bobAmp: 5.2, bobSpeed: 1.5, breathe: 0.008,
     tilt: 0, lift: 0,
     tail: 0, tailAmp: 2.1, tailSpeed: 1.35,
     fin: 0, finAmp: 1.7, finSpeed: 1.2,
@@ -74,7 +74,7 @@ const STATE_CONFIG = {
   },
   hover: {
     bobAmp: 2.1, bobSpeed: 2.3, breathe: 0.006,
-    tilt: 2.3, lift: -4.2,
+    tilt: 5, lift: -8,
     tail: -3.2, tailAmp: 3.8, tailSpeed: 3.0,
     fin: -9, finAmp: 3.2, finSpeed: 2.6,
     eyeScale: 1.065, pupilScale: 1.03,
@@ -224,10 +224,10 @@ if (hasDOM) {
  * Shadow DOM template. Everything is inline SVG + CSS: no external images, fonts, or filters.
  * ------------------------------------------------------------------------------------------- */
 
-const BODY_PATH = 'M 83 53 C 97 51 110 52 121 55 C 128 57 134 54 139 49 C 142 46 146 46 147 50 C 148 55 144 63 143 70 C 142 78 147 84 156 86 C 164 88 171 88 177 92 C 184 96 190 104 194 113 C 200 126 202 141 198 155 C 193 172 177 184 155 188 C 136 192 112 191 91 187 C 67 182 45 169 34 149 C 24 131 25 108 35 88 C 44 70 61 56 83 53 Z';
-const TAIL_PATH = 'M 173 120 C 178 111 180 102 180 93 C 179 83 172 70 161 48 C 157 40 160 35 167 39 C 178 46 186 57 191 68 C 192.5 71 194.5 71 196 68 C 201 59 208 51 215 47 C 220.5 44 224 48 222 55 C 219 67 210 79 198 88 C 193 91 193 97 196 104 C 198 110 199 115 199 120 Z';
-const BELLY_PATH = 'M 34 134 C 39 149 51 160 68 169 C 86 178 107 184 129 183 C 145 182 158 175 163 163 C 166 157 163 151 156 149 C 149 147 142 148 134 150 C 118 154 104 151 90 146 C 74 140 57 134 42 131 C 38 130 35 131 34 134 Z';
-const FIN_PATH = 'M 149 157 C 157 157 166 162.5 174 171 C 180 177 180 182.5 173.5 184.5 C 164 187 152 181 144 172.5 C 139 167 141 159 149 157 Z';
+const BODY_PATH = 'M 22 120 C 22 78 56 52 94 55 Q 113 57 126 51 Q 144 40 141 55 C 136 74 149 89 169 94 Q 189 99 198 85 C 208 131 178 181 116 186 C 65 190 22 163 22 120 Z';
+const TAIL_PATH = 'M 174 115 Q 193 85 174 71 C 145 45 156 34 178 47 Q 190 54 194 67 C 211 38 241 41 223 65 Q 217 75 205 81 Q 196 86 197 112 Z';
+const BELLY_PATH = 'M 19 136 C 55 127 75 153 114 153 Q 169 155 195 112 L 203 199 H 19 Z';
+const FIN_PATH = 'M 131 141 C 141 130 178 147 178 171 C 176 184 124 166 131 141 Z';
 
 const TEMPLATE = /* html */ `
 <style>
@@ -581,34 +581,28 @@ const TEMPLATE = /* html */ `
     <!-- tail, behind the body so its root tucks into the rump -->
     <g class="tail" id="tailEl">
       <path d="${TAIL_PATH}" fill="url(#tailGrad)" stroke="var(--ink)" stroke-width="2.9" stroke-linejoin="round"/>
-      <g clip-path="url(#tailClip)">
-        <path d="M 164 43.5 C 173 48.5 181 57.5 186.5 67.5" fill="none" stroke="#EDF2FF" stroke-width="3.2" stroke-linecap="round" opacity="0.55"/>
-        <path d="M 220.5 51 C 217.5 60 211 70 201.5 78.5" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" opacity="0.28"/>
-        <path d="M 193.5 69 C 194 78 193.5 87 194.5 96" fill="none" stroke="#16214F" stroke-width="1.8" stroke-linecap="round" opacity="0.35"/>
-        <path d="M 196 99 C 197 106 198 113 199 120 L 173 120 C 178 111 180 102 180 94 C 186 99 191 101 196 99 Z" fill="#16204F" opacity="0.22"/>
-      </g>
+      <path d="M 163 46 Q 176 48 185 61 M 204 63 Q 213 52 222 52" stroke="#e5eeff" stroke-width="3" stroke-linecap="round" fill="none" opacity=".75"/>
     </g>
 
     <!-- body base -->
     <path d="${BODY_PATH}" fill="url(#bodyGrad)"/>
     <g clip-path="url(#bodyClip)">
       <rect x="18" y="42" width="192" height="156" fill="url(#bodyForm)"/>
-      <ellipse class="sheen" cx="52" cy="70" rx="42" ry="25" fill="url(#sheen)" transform="rotate(-30 52 70)"/>
-      <path class="rim-light" d="M 41 91 C 47 73 63 60.5 83 58.2 C 100 56.2 115 57.8 128 61.2" fill="none" stroke="url(#bodyRim)" stroke-width="4.4" stroke-linecap="round"/>
-      <path d="M 137.5 57 C 140.5 52.4 144 49.6 146.3 50.8" fill="none" stroke="#EFF4FF" stroke-width="3.2" stroke-linecap="round" opacity="0.5"/>
+      <ellipse class="sheen" cx="58" cy="74" rx="44" ry="32" fill="url(#sheen)"/>
+      <path class="rim-light" d="M 27 124 Q 31 52 98 60 Q 126 61 137 51" stroke="url(#bodyRim)" stroke-width="4" fill="none"/>
+      <g fill="#d9edff" opacity=".62">
+        <ellipse cx="144" cy="104" rx="5" ry="3.8"/>
+        <circle cx="156" cy="109" r="3"/>
+        <circle cx="140" cy="115" r="2.2"/>
+      </g>
+      <path d="M 43 87 Q 58 66 83 66" stroke="#fff" opacity=".32" stroke-width="6" stroke-linecap="round" fill="none"/>
 
       <!-- white belly crescent -->
-      <path d="${BELLY_PATH}" fill="url(#bellyGrad)" stroke="var(--ink)" stroke-width="2.7" stroke-linejoin="round"/>
+      <path d="${BELLY_PATH}" fill="url(#bellyGrad)"/>
       <g clip-path="url(#bellyClip)">
-        <rect x="30" y="128" width="140" height="62" fill="url(#bellyShade)"/>
-        <path d="M 40 135 C 48 148 58 157 71 164" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" opacity="0.75"/>
-        <path class="pleat" d="M 78 153 C 86 158 95 161 105 163.5"/>
-        <path class="pleat" d="M 77 161 C 86 166.5 97 170 108 171.5" opacity="0.9"/>
-        <path class="pleat" d="M 81 169 C 90 174 100 177 111 178" opacity="0.75"/>
-        <path d="M 144 152 C 155 153 161 158 159 167 C 157 174 146 179 133 181" fill="none" stroke="#B9C7FF" stroke-width="3" stroke-linecap="round" opacity="0.32"/>
+        <path class="pleat" d="M 54 145 Q 76 164 111 166 M 62 158 Q 81 172 105 174"/>
+        <path d="${FIN_PATH}" fill="#445aa7" opacity=".18" transform="translate(1 5)"/>
       </g>
-      <!-- flipper cast shadow -->
-      <path d="${FIN_PATH}" fill="#17245F" opacity="0.16" transform="translate(2.5 3.5)"/>
     </g>
     <!-- body outline -->
     <path d="${BODY_PATH}" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round"/>
@@ -616,10 +610,7 @@ const TEMPLATE = /* html */ `
     <!-- little pectoral flipper, in front -->
     <g class="fin" id="finEl">
       <path d="${FIN_PATH}" fill="url(#finGrad)" stroke="var(--ink)" stroke-width="2.8" stroke-linejoin="round"/>
-      <g clip-path="url(#finClip)">
-        <path d="M 152 161.5 C 158.5 162.3 165.5 166.8 171 172.5" fill="none" stroke="#EDF3FF" stroke-width="3" stroke-linecap="round" opacity="0.55"/>
-        <path d="M 144 172.5 C 147.5 177 153 180 159 182" fill="none" stroke="#17245F" stroke-width="4" stroke-linecap="round" opacity="0.25"/>
-      </g>
+      <path d="M 139 141 Q 155 141 168 157" stroke="#cfe4ff" stroke-width="3" stroke-linecap="round" fill="none"/>
     </g>
 
     <!-- face: the emotional core -->
@@ -632,9 +623,7 @@ const TEMPLATE = /* html */ `
 
       <!-- tapered cloud-white brow + dot: the tiny negative-space echo of the mark -->
       <g class="brow" id="browEl">
-        <path class="brow-shape" d="M 76.2 86.6 C 76.8 81.2 82.4 77 92.6 76.8 C 97 76.7 100.4 78.2 102.2 80.7 C 97.8 82.2 92.4 84.2 87.4 86.4 C 83.4 88.2 78.7 89 76.2 86.6 Z"/>
-        <path class="brow-shadow" d="M 77.8 88.2 C 81.2 89 84.4 88 87 86.4 C 91.4 84.3 95.6 82.6 99.2 81.4" fill="none" stroke="#1B2A78" stroke-width="1.5" stroke-linecap="round" opacity="0.3"/>
-        <circle class="brow-shape" cx="103.4" cy="79.2" r="1.45" opacity="0.95"/>
+        <path class="brow-shape" d="M 73 84 Q 84 68 102 78 Q 91 79 79 86 Q 71 89 73 84"/>
       </g>
 
       <!-- closed eyes (sleepy / happy / blink) -->
@@ -646,19 +635,12 @@ const TEMPLATE = /* html */ `
 
       <!-- open glossy eye -->
       <g class="eye-open-wrap" id="eyeOpenEl">
-        <ellipse cx="87" cy="103" rx="12.4" ry="14.8" fill="url(#eyeGrad)" transform="rotate(-6 87 103)"/>
-        <g clip-path="url(#eyeClip)">
-          <g class="pupil" id="pupilEl">
-            <ellipse cx="88.3" cy="104.5" rx="10" ry="12" fill="#4D6BFE" transform="rotate(-6 87 103)" opacity="0.85"/>
-            <ellipse cx="88.3" cy="104" rx="8.8" ry="10.8" fill="url(#pupilGrad)" transform="rotate(-6 87 103)"/>
-            <circle cx="84.7" cy="99.6" r="3.5" fill="#FFFFFF"/>
-            <circle cx="93.0" cy="108.4" r="1.7" fill="#FFFFFF" opacity="0.92"/>
-            <circle cx="92.2" cy="97.8" r="0.9" fill="#FFFFFF" opacity="0.72"/>
-          </g>
-          <path d="M 72 91 C 78 86 94 85 102 91" fill="none" stroke="#8FA4F5" stroke-width="3.2" stroke-linecap="round" opacity="0.4"/>
-          <path d="M 77 114 C 83 118 93 118 97 113" fill="none" stroke="#8FA4F5" stroke-width="2.4" stroke-linecap="round" opacity="0.22"/>
+        <g class="pupil" id="pupilEl">
+          <ellipse cx="87" cy="103" rx="11" ry="13" fill="url(#irisGrad)" stroke="var(--ink)" stroke-width="2"/>
+          <ellipse cx="86" cy="102" rx="8" ry="10" fill="url(#pupilGrad)"/>
+          <circle cx="92" cy="109" r="1.7" fill="#dbfaff"/>
+          <circle cx="84" cy="99" r="3.5" fill="white"/>
         </g>
-        <ellipse cx="87" cy="103" rx="12.4" ry="14.8" fill="none" stroke="var(--ink)" stroke-width="2.7" transform="rotate(-6 87 103)"/>
       </g>
 
       <!-- mouths -->
@@ -1201,12 +1183,14 @@ export class DDWhale extends BaseElement {
     // combine everything into one pose
     const bob = Math.sin(this._bobPhase) * cur.bobAmp;
     const breathe = 1 + Math.sin(this._bobPhase * 0.9 + 0.6) * cur.breathe;
-    const tailOsc = Math.sin(this._tailPhase) * cur.tailAmp;
-    const finOsc = Math.sin(this._finPhase + 0.6) * cur.finAmp;
+    // Pitch into the climb, then let the flukes and flipper follow the body.
+    const glide = Math.cos(this._bobPhase) * cur.bobAmp;
+    const tailOsc = Math.sin(this._tailPhase) * cur.tailAmp + 1.25 * glide;
+    const finOsc = Math.sin(this._finPhase + 0.6) * cur.finAmp - 1.6 * bob;
 
-    const tilt = cur.tilt + this._gx * 2.0 + pokeTilt;
+    const tilt = cur.tilt - 0.55 * glide + this._gx * 2.0 + pokeTilt;
     const lift = cur.lift + bob + this._gy * 1.15;
-    const rigX = this._gx * 1.7 + pokeX;
+    const rigX = glide * 0.85 + this._gx * 2.8 + pokeX;
     const rigY = lift + pokeY - 2.8 * pulse;
     const sx = pokeSx * (1 - 0.045 * pulse);
     const sy = breathe * pokeSy * (1 + 0.08 * pulse);
@@ -1308,8 +1292,8 @@ export class DDWhale extends BaseElement {
   _applyPose(pose) {
     const rig = `translate(${fmt(pose.rigX)} ${fmt(pose.rigY)}) translate(120 124) rotate(${fmt(pose.tilt)}) scale(${fmt(pose.sx)} ${fmt(pose.sy)}) translate(-120 -124)`;
     this._rigEl.setAttribute('transform', rig);
-    this._tailEl.setAttribute('transform', `rotate(${fmt(pose.tailRot)} 184 106)`);
-    this._finEl.setAttribute('transform', `rotate(${fmt(pose.finRot)} 148 160)`);
+    this._tailEl.setAttribute('transform', `translate(-8 0) rotate(${fmt(pose.tailRot)} 184 106)`);
+    this._finEl.setAttribute('transform', `rotate(${fmt(pose.finRot)} 141 145)`);
     this._faceEl.setAttribute('transform', `translate(${fmt(pose.faceX)} ${fmt(pose.faceY)}) translate(87 108) rotate(${fmt(pose.faceRot)}) translate(-87 -108)`);
     this._pupilEl.setAttribute('transform', `translate(${fmt(pose.pupilX)} ${fmt(pose.pupilY)}) translate(88.3 104.2) scale(${fmt(pose.pupilScale)}) translate(-88.3 -104.2)`);
     this._eyeOpenEl.setAttribute('transform', `translate(87 103) scale(${fmt(pose.eyeScale)}) translate(-87 -103)`);

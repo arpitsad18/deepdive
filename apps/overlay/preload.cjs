@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('deepdive', {
   onBridgeReset: (callback) => subscribe('bridge:reset', callback),
 
   // Pet window.
+  onAction: callback => subscribe("pet:action", callback),
+  saveMemory: text => ipcRenderer.invoke("pet:memory", text),
   onCursor: (callback) => subscribe('cursor', callback),
   sendMessage: (text) => ipcRenderer.invoke('bridge:send', text),
   cancelResponse: () => ipcRenderer.invoke('bridge:cancel'),

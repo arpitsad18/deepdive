@@ -13,6 +13,7 @@
   },
   "files": [
     "index.js",
+    "screen-text.js",
     "capture-screen.py",
     "cordis.patch.yml",
     "locale/*.json",

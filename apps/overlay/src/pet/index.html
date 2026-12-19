@@ -74,6 +74,15 @@
         <p id="settingsNote" class="settings-note" role="status" aria-live="polite"></p>
       </section>
 
+      <dialog id="memoryDialog" aria-labelledby="memoryTitle">
+        <form method="dialog">
+          <strong id="memoryTitle">Saved preference</strong>
+          <p>Stored locally and included in every new prompt sent to Harness and your provider. Avoid secrets.</p>
+          <textarea id="memoryText" maxlength="600" aria-label="Preference" placeholder="Keep answers short and use metric units."></textarea>
+          <footer><button value="cancel">Cancel</button><button value="save">Save</button></footer>
+        </form>
+      </dialog>
+      <output id="voiceStatus" hidden></output>
       <div id="petHit" class="pet-hit" role="button" tabindex="0" aria-label="DeepDive whale. Hover to talk.">
         <dd-whale id="helperLeft" class="helper helper--left" no-poke aria-hidden="true"></dd-whale>
         <dd-whale id="helperRight" class="helper helper--right" no-poke aria-hidden="true"></dd-whale>

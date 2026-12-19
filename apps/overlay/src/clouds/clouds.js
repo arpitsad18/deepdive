@@ -24,7 +24,7 @@ const MAX_VISIBLE_TURNS = 2
 /** How long a finished exchange stays readable before it starts to dissolve. */
 const CLOUD_TTL_MS = 30_000
 /** Duration of the dissolve animation; the window hides right after. */
-const CLOUD_FADE_MS = 900
+const CLOUD_FADE_MS = 1250
 const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? { matches: false }
 
 /**
@@ -227,10 +227,18 @@ function buildCloud(assistant) {
   return cloud
 }
 
+// Keep the animated wrapper mounted across token updates.
+const turnElements = new WeakMap()
+
 function buildTurn(turn, older) {
-  const element = document.createElement('div')
-  element.className = 'turn'
-  if (older) element.classList.add('is-older')
+  let element = turnElements.get(turn)
+  if (!element) {
+    element = document.createElement('div')
+    element.className = 'turn'
+    turnElements.set(turn, element)
+  }
+  element.classList.toggle('is-older', older)
+  element.replaceChildren()
 
   if (turn.user !== null && typeof turn.user.text === 'string' && turn.user.text.trim() !== '') {
     const note = document.createElement('div')
@@ -312,15 +320,14 @@ function showActivity(event) {
 }
 
 function render() {
-  const visible = state.turns
-    .filter((turn) => turn.user !== null || turn.assistant !== null)
-    .slice(-MAX_VISIBLE_TURNS)
-
-  const fragment = document.createDocumentFragment()
-  visible.forEach((turn, index) => {
-    fragment.appendChild(buildTurn(turn, index < visible.length - 1))
+  const visible = visibleTurns()
+  const elements = visible.map((turn, index) => buildTurn(turn, index < visible.length - 1))
+  for (const child of [...thread.children]) {
+    if (!elements.includes(child)) child.remove()
+  }
+  elements.forEach((element, index) => {
+    if (thread.children[index] !== element) thread.insertBefore(element, thread.children[index] ?? null)
   })
-  thread.replaceChildren(fragment)
   scheduleMeasure()
 }
 

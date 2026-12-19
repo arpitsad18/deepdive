@@ -10,9 +10,10 @@
  * positions/resizes both windows together, and handles window focus safely.
  */
 
-import { app, BrowserWindow, Menu, ipcMain, screen } from 'electron'
+import { composePrompt, targetFor, pointAt, dictate, speak } from './companion.mjs'
+import { app, dialog, BrowserWindow, Menu, ipcMain, screen } from 'electron'
 import http from 'node:http'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -35,7 +36,7 @@ if (process.platform === 'linux') {
 app.setName('DeepDive')
 
 const PET_WIDTH = 360
-const PET_HEIGHT = 320
+const PET_HEIGHT = 216
 const CLOUD_WIDTH = 430
 const EDGE_MARGIN = 16
 const CLOUD_OVERLAP = 2
@@ -65,6 +66,30 @@ let reconnecting = false
 let quitting = false
 let lastCloudHeight = 0
 let inkHasContent = false
+let target = null
+let lastReply = ''
+let recording
+let reading
+const prefsPath = join(app.getPath('userData'), 'companion.json')
+let prefs = { memory: '', textOnly: false }
+try {
+  const data = JSON.parse(readFileSync(prefsPath, 'utf8'))
+  prefs = { memory: typeof data.memory === 'string' ? data.memory.slice(0, 600) : '', textOnly: data.textOnly === true }
+} catch (error) {
+  if (error.code !== 'ENOENT') {
+    prefs.textOnly = true
+    console.warn('[overlay] Preferences unreadable. Using OCR until preferences are reset.')
+  }
+}
+
+function savePrefs(changes) {
+  const next = { ...prefs, ...changes }
+  mkdirSync(dirname(prefsPath), { recursive: true, mode: 0o700 })
+  const temp = prefsPath + '.tmp'
+  writeFileSync(temp, JSON.stringify(next), { mode: 0o600 })
+  renameSync(temp, prefsPath)
+  prefs = next
+}
 /** @type {{pet: boolean, cloud: boolean, ink: boolean} | null} */
 let captureHiddenState = null
 let captureRestoreTimer
@@ -183,6 +208,7 @@ function showInkWindow() {
 }
 
 function clearInk() {
+  target = null
   if (inkWindow === undefined || inkWindow.isDestroyed()) return
   if (!inkHasContent && !inkWindow.isVisible()) return
   inkHasContent = false
@@ -198,6 +224,7 @@ function handleAnnotation(event) {
     return
   }
   const annotations = Array.isArray(event.annotations) ? event.annotations : []
+  target = annotations.map(mark => targetFor(mark, event.sourceWidth, event.sourceHeight)).find(Boolean) ?? null
   if (mode === 'replace') inkHasContent = annotations.length > 0
   else if (annotations.length > 0) inkHasContent = true
   showInkWindow()
@@ -437,6 +464,7 @@ function handleBridgeEvent(event) {
     restoreOverlayAfterCapture()
     return
   }
+  if (event.type === 'assistant_done' && !event.cancelled && !event.error && typeof event.text === 'string') lastReply = event.text
   sendToAll('bridge:event', event)
 }
 
@@ -569,7 +597,11 @@ async function sendMessage(text) {
     const pointer = lastRestingPointer !== null && Date.now() - lastRestingPointer.at <= 60_000
       ? { x: lastRestingPointer.x, y: lastRestingPointer.y, at: lastRestingPointer.at }
       : undefined
-    const payload = pointer === undefined ? { text } : { text, pointer }
+    if (prefs.textOnly && descriptor.screenText !== true) {
+      return { ok: false, error: 'Update the DeepDive Harness plugin before using screen text mode.' }
+    }
+    reading?.abort()
+    const payload = { text: composePrompt(text, prefs.memory), pointer, textOnly: prefs.textOnly }
     const response = await requestJson(descriptor.port, descriptor.token, '/message', payload)
     if (response.status !== 202 || response.body?.ok !== true || typeof response.body.id !== 'string') {
       return { ok: false, error: response.body?.error || `The bridge refused the message (HTTP ${response.status}).` }
@@ -647,21 +679,70 @@ function blurPet() {
   if (petWindow !== undefined && !petWindow.isDestroyed()) petWindow.blur()
 }
 
+function notifyPet(action, text = '') {
+  if (petWindow && !petWindow.isDestroyed()) petWindow.webContents.send('pet:action', { action, text })
+}
+
+async function runVoice(input) {
+  const controller = new AbortController()
+  try {
+    if (input) {
+      recording = controller
+      notifyPet('voice', 'Listening for 8 seconds…')
+      const text = await dictate(controller.signal, () => notifyPet('voice', 'Transcribing locally…'))
+      if (!controller.signal.aborted) notifyPet('draft', text)
+    } else {
+      reading = controller
+      await speak(lastReply, controller.signal)
+    }
+  } catch (error) {
+    if (!controller.signal.aborted) dialog.showErrorBox('DeepDive voice', error.code === 'ENOENT'
+      ? 'Missing local program: ' + error.path : error.message.slice(0, 240))
+  } finally {
+    if (input) {
+      recording = undefined
+      notifyPet('voice')
+    } else reading = undefined
+  }
+}
+
+function updateMenuPrefs(changes) {
+  try { savePrefs(changes) }
+  catch { dialog.showErrorBox('DeepDive', 'Your settings could not be saved. Previous settings still apply.') }
+}
+
 function showMenu() {
   if (petWindow === undefined || petWindow.isDestroyed()) return
+  const chosen = target
   const menu = Menu.buildFromTemplate([
-    {
-      label: 'About DeepDive',
-      enabled: false,
-    },
+    { label: 'Explain my screen', click: () => notifyPet('draft', 'Look at my screen and explain what I am looking at.') },
+    { label: 'Guide me step by step', click: () => notifyPet('draft', 'Look at my screen and highlight the next step to ') },
+    { label: 'Move pointer to first highlight', enabled: !!chosen && Date.now() - chosen.at < 30000,
+      click: () => {
+        if (chosen && chosen === target) void pointAt(chosen, screen.getPrimaryDisplay())
+          .catch(error => dialog.showErrorBox('Pointer handover', error.message))
+      } },
+    { label: 'Clear highlights', enabled: inkHasContent, click: clearInk },
     { type: 'separator' },
-    {
-      label: 'Quit DeepDive',
-      click: () => { void quitApplication() },
-    },
+    { label: recording ? 'Cancel dictation' : 'Dictate a message (8 seconds)', enabled: !reading,
+      click: () => recording ? recording.abort() : void runVoice(true) },
+    { label: reading ? 'Stop reading' : 'Read last reply aloud', enabled: !!lastReply && !recording,
+      click: () => reading ? reading.abort() : void runVoice(false) },
+    { type: 'separator' },
+    { label: 'Use local OCR for new screen requests', type: 'checkbox', checked: prefs.textOnly,
+      click: item => updateMenuPrefs({ textOnly: item.checked }) },
+    { label: prefs.memory ? 'Edit saved preference…' : 'Save a preference…', click: () => notifyPet('memory', prefs.memory) },
+    { label: 'Forget preference', enabled: !!prefs.memory, click: () => updateMenuPrefs({ memory: '' }) },
+    { type: 'separator' },
+    { label: 'Quit DeepDive', click: () => { void quitApplication() } },
   ])
   menu.popup({ window: petWindow })
 }
+
+app.on('before-quit', () => {
+  recording?.abort()
+  reading?.abort()
+})
 
 function installQaCapture() {
   if (process.env.DEEPDIVE_QA !== '1') return
@@ -773,6 +854,10 @@ function registerIpc() {
     version: app.getVersion(),
     platform: process.platform,
   }))
+  ipcMain.handle('pet:memory', (_event, text) => {
+    if (typeof text !== 'string' || text.length > 600) throw new Error('Preference too long.')
+    savePrefs({ memory: text.trim() })
+  })
   ipcMain.handle('pet:focus', () => focusPet())
   ipcMain.on('qa:mark', (_event, payload) => {
     if (process.env.DEEPDIVE_QA === '1') console.log(`[qa ${Date.now() % 100000}]`, JSON.stringify(payload))

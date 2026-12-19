@@ -6,18 +6,31 @@ DeepDive is a small, always-on overlay that sits in the corner of your desktop. 
 
 Replies are **transient**: a finished cloud exchange fades away after about 30 seconds. The durable conversation — and any session created with DeepDive — appears in DeepSeek Harness under the **DeepDive** workspace. The desktop Assistant starts with **reasoning disabled** so it answers quickly; the sliders in the input cloud let you change the model and reasoning effort, and a Stop button cancels a reply in progress.
 
-This is the **personal-assistant slice with eyes and hands-free guidance**: the mascot, the hover input, streamed replies, on-screen inspection and annotation, and six distinct work animations. Screen *control* (moving your mouse and typing for you) and the Skydive-style live handover are deliberately parked for later.
+## Companion controls
 
-![DeepDive overlay windows with helpers at work, composited over a dark gradient desktop](docs/media/overlay-dark.png)
+Right-click the whale to open the companion menu. Update both the overlay and the Harness plugin, then restart Harness. Configure [DeepSeek Official](https://api-docs.deepseek.com/quick_start/pricing) and [OpenCode Go](https://opencode.ai/docs/console/go/) in Harness. The model picker keeps the current provider first and prioritizes those two when Harness lists them. Keys stay in Harness.
 
-<sub>Actual overlay window captures composited over a sample gradient desktop; the team state was staged through the overlay's QA hook. See also the [light version](docs/media/overlay-light.png) and the [mascot state sheet](apps/overlay/src/mascot/shots/state-sheet-dark.png).</sub>
+- **Explain my screen** and **Guide me step by step** prepare editable requests. Press Enter to send. The assistant can inspect the primary display on demand.
+- **Use local OCR** works with text-only models such as DeepSeek V4 Pro. Install Tesseract on the Harness host. Set `DEEPDIVE_OCR_LANG` there for languages other than English. For new turns the screen tool returns up to 300 recognized words and their pixel centers instead of attaching a screenshot. Visible text may include private information and goes to the provider. Earlier images remain in session history. OCR can miss icons and small text.
+- **Move pointer to first highlight** moves to a box, circle, arrow tip or step from the latest annotation batch within 30 seconds. Requires Linux X11, xdotool and the primary display at the desktop origin. Check the location and click yourself.
+- **Save a preference** stores up to 600 characters in the overlay user data directory in plaintext. Every new prompt includes it. **Forget preference** stops future inclusion and leaves previous messages in Harness history.
+- **Dictate a message** records eight seconds locally with ALSA `arecord`. Install whisper.cpp with `whisper-cli` on PATH and set `DEEPDIVE_WHISPER_MODEL` to the model file before starting the overlay. Review the transcript before sending. **Read last reply aloud** uses `espeak-ng`. Reopen the menu to cancel recording or speech.
+- **Drop a text file** onto the whale to review it in the draft. TXT, Markdown, CSV, JSON and log files are supported. The total prompt including preferences must fit 8,000 characters.
+
+![Conversation preview](docs/media/compact-chat.png)
+
+![Compact whale expressions](docs/media/compact-whale.png)
+
+The whale now uses a 120 × 120 desktop area. From left to right, the rows show idle, hover and listening, then sleepy, happy and thinking, then replying, error and poked. Open [the interactive preview](apps/overlay/src/mascot/preview.html) locally to see the motion.
+
+Earlier overlay captures on [dark](docs/media/overlay-dark.png) and [light](docs/media/overlay-light.png) desktops show the previous, larger design.
 
 ## What works now
 
 - **Always-on animated whale** — an original 2.5D DeepSeek whale that floats, blinks, tracks your cursor, and has distinct `idle`, `sleepy`, `hover`, `listening`, `thinking`, `replying`, `happy`, `error`, and `poked` states.
 - **Hover → type → Enter** — move the pointer onto the whale; a cloud input opens above it and takes the caret after a short dwell. Type and press **Enter**. A fly-by hover does not steal the keyboard, and a window that appears under a resting pointer does not grab focus.
 - **Streamed cloud replies** — answers arrive as soft cloud boxes using real token deltas from DeepSeek Harness, not a post-hoc typing effect.
-- **Replies fade away** — completed clouds stay readable for 30 seconds, then dissolve over about a second and the cloud window hides. New assistant activity cancels the timer; only the newest two exchanges are ever shown. The overlay keeps nothing in localStorage and does not restore old clouds after a restart.
+- **Replies fade away** — completed clouds stay readable for 30 seconds, then fade in sequence over 1.25 seconds and the cloud window hides. New assistant activity cancels the timer; only the newest two exchanges are ever shown. The overlay keeps nothing in localStorage and does not restore old clouds after a restart.
 - **Sessions in Harness** — the bridge registers a **DeepDive** workspace in Harness and attaches its Assistant session, so the current conversation appears in the Harness session sidebar under its generated title. New sessions are attached when created. The overlay keeps one persistent Assistant session at a time; the workspace is the place to browse the durable history.
 - **Model & effort, in your hand** — click the sliders beside the input to open a compact **Model & effort** sheet. It lists every model Harness currently offers (grouped by provider) and only the reasoning efforts that model supports. Choose a model, then Off / Low / High / Max or that provider's own options. The choice applies to DeepDive only, takes effect on the next reply, and is remembered across overlay and Harness restarts. The starting default is the profile's route with reasoning `off`; the sheet can change it.
 - **Stop when you want** — while the Assistant is thinking or streaming, the ↵ hint in the input cloud becomes a rose Stop button. Click it to cancel the current turn and clear any queued prompts. The stopped turn is marked aborted in the session; the overlay and conversation stay open, and you can send your next message right away. Right-click → **Quit DeepDive** still closes the overlay itself.
@@ -26,7 +39,7 @@ This is the **personal-assistant slice with eyes and hands-free guidance**: the 
 - **"What's this?" points at what you were on** — before you move to the whale, DeepDive remembers where your pointer was resting and passes that position to `look_at_screen` as a hint. It works when the pointer rested over an X11/XWayland window (verified); over native Wayland windows Electron's X11 cursor position can be stale, so the assistant falls back to the screenshot and may ask what you meant.
 - **Six distinct work animations** — while the assistant works, a compact animated work bubble appears under the latest cloud, above the thought trail. **Thinking**, **analyzing**, **tool call**, **web search**, **page fetch**, and **helpers on it** each have their own moving scene, label, and live sub-label. When helpers are involved, two mini whales peek out from behind the main whale. When reasoning is off, the analyzing state mainly marks the assistant reading returned tool results; with reasoning enabled it also follows the reasoning stream. It still has its own scene.
 - **It has real tools** — a bundled `deepdive` agent preset gives this assistant `web_search`, `web_fetch`, file and shell tools, and helper agents (`subagent`, `subagent_fork`, `workflow`). The assistant is not a mock, and it does not pretend to browse or delegate when it has not.
-- **Quiet by design** — reply clouds and the ink layer are click-through; only the small whale/input window accepts pointer input. No TTS, no audio, no telemetry.
+- **Quiet by design** — reply clouds and the ink layer are click-through; only the small whale/input window accepts pointer input. Voice runs only when requested.
 
 ![Guidance on a demo page](docs/media/guidance-stars.png)
 
@@ -92,12 +105,12 @@ DeepSeek Harness Host
                  │
                  ▼
 Electron overlay (XWayland, software-rendered)
-  ├─ pet window   360×320, interactive: whale + hover input + mini helpers
+  ├─ pet window   360×216, interactive: whale + hover input + mini helpers
   ├─ cloud window 430×auto, click-through: ephemeral replies + work bubble
   ├─ ink window   full primary display, click-through: white-halo blue marks
 ```
 
-The screen pipeline is on-demand and read-only: `look_at_screen` asks the overlay to hide its three windows, waits for an acknowledgement, takes one clean compositor frame, restores the overlay, and returns the screenshot as a tool result with pixel dimensions. The image is attached to the Assistant session (DeepSeek Harness owns that attachment store); the temporary recording and PNG files are removed. The pointer hint is read from the overlay's cursor polling and included only as a hint in the tool result. The full protocol, lifecycle, focus choreography, window layering and capture handshake are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The mascot's API and art notes are in [apps/overlay/src/mascot/README.md](apps/overlay/src/mascot/README.md).
+The screen pipeline is on-demand and read-only: `look_at_screen` asks the overlay to hide its three windows, waits for an acknowledgement, takes one clean compositor frame, restores the overlay, and returns the screenshot as a tool result with pixel dimensions. In image mode the image is attached to the Assistant session (DeepSeek Harness owns that attachment store); the temporary recording and PNG files are removed. The pointer hint is read from the overlay's cursor polling and included only as a hint in the tool result. The full protocol, lifecycle, focus choreography, window layering and capture handshake are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The mascot's API and art notes are in [apps/overlay/src/mascot/README.md](apps/overlay/src/mascot/README.md).
 
 Repository layout:
 
@@ -153,13 +166,11 @@ Details and the exact checks are in [docs/VERIFICATION.md](docs/VERIFICATION.md)
 
 ## Not in this slice
 
-- **No screen control.** DeepDive never clicks, types, scrolls, or drags in your apps. Guidance is visual only.
+- **Pointer movement only.** The handover menu leaves clicks, typing, scrolling and dragging to you.
 - **No continuous screen streaming or Skydive handover.** Inspection happens only when the assistant calls `look_at_screen`; there is no live loop.
-- **No long-term memory layer yet.** The DSH session persists and is visible in Harness, but there is no profile/facts store or recall injection.
 - **No overlay session picker or reset button yet.** DeepDive keeps one persistent Assistant session; to start a fresh one, stop Harness and delete `~/.config/deepdive/session.json` (the old session stays in Harness history). New sessions attach to the DeepDive workspace automatically.
 - **No fade-timing control.** The cloud fade window is a fixed 30 s after a finished reply; the sheet controls the model and reasoning effort, not how long replies stay. There is also no settings file for the fade.
 - **Model choices are whatever the active Harness providers advertise.** The sheet never invents a route and does not test-generate a model before offering it; a provider or model that is listed but not usable (for example, missing credentials or credit) will fail at reply time like any Harness call. The sheet skips providers that cannot list models. If a saved model disappears, opening the sheet falls back to a listed model/effort and saves that fallback.
-- **No voice.** No local STT or TTS; the input is typed.
 - **No pointer hint over native Wayland apps.** It works over XWayland windows, as described above.
 - **No GNOME-portal fallback for screen capture yet.** The helper uses GNOME Shell's compositor screencast interface; other desktops or portals would need a different backend.
 - **No automatic start at login or packaging.** Launch with `pnpm overlay`; Harness must be running with the bundle enabled.

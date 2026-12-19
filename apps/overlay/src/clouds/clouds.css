@@ -37,48 +37,54 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 3px;
-  transition:
-    opacity 760ms var(--dd-ease-out),
-    transform 760ms var(--dd-ease-out);
+  gap: 6px;
+  transform-origin: 62% 100%;
+  transition: opacity 220ms ease, transform 220ms ease-out;
 }
 
-/* Old exchanges dissolve as one piece; a new turn cancels this before render. */
+.turn.is-older { opacity: .88; }
+
+@starting-style {
+  .turn {
+    opacity: 0;
+    transform: translateY(7px) scale(.985);
+  }
+}
+
+/* Leave the newest reply readable while the previous exchange lifts away. */
 .cloud-root.is-dismissing .turn {
   opacity: 0;
-  transform: translateY(-7px) scale(0.985);
+  transform: translateY(-12px) scale(.98);
+  transition: opacity 880ms ease-in-out 210ms, transform 1040ms ease-in 120ms;
 }
 
-.turn.is-older {
-  opacity: 0.86;
+.cloud-root.is-dismissing .turn.is-older {
+  transition-delay: 0ms;
 }
 
 .user-note {
   align-self: flex-end;
-  max-width: 76%;
-  padding: 6px 11px 7px;
-  border: 1px solid rgba(77, 107, 254, 0.11);
-  border-radius: 14px 14px 5px 14px;
-  background: rgba(255, 255, 255, 0.84);
-  box-shadow: 0 8px 16px -14px rgba(28, 43, 104, 0.3);
-  color: #455375;
-  font-size: 11.5px;
-  font-weight: 450;
-  line-height: 1.45;
-  letter-spacing: -0.002em;
+  max-width: 82%;
+  padding: 8px 14px;
+  border-radius: 17px 17px 6px 17px;
+  background: linear-gradient(145deg, #506ef8, #354fd7);
+  box-shadow: inset 0 1px 1px #ffffff52, 0 4px 12px -5px #213fbd66;
+  color: white;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.48;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
 .cloud {
   position: relative;
-  align-self: flex-start;
-  width: 100%;
-  max-width: 396px;
-  padding-top: 22px;
-  filter:
-    drop-shadow(0 16px 26px rgba(23, 37, 98, 0.19))
-    drop-shadow(0 2px 4px rgba(23, 37, 98, 0.06));
+  align-self: center;
+  width: fit-content;
+  min-width: min(100%, 156px);
+  max-width: 100%;
+  padding-top: 14px;
+  filter: drop-shadow(0 6px 9px #14286626) drop-shadow(0 1px 2px #162c6926);
 }
 
 .cloud__shape {
@@ -98,33 +104,34 @@
 .cloud__puff--a {
   top: 0;
   left: 24px;
-  width: 42px;
-  height: 42px;
+  width: 32px;
+  height: 32px;
 }
 
 .cloud__puff--b {
   top: 3px;
-  left: 62px;
+  left: 48px;
   width: 24px;
   height: 24px;
 }
 
 .cloud__puff--c {
   top: 7px;
-  right: 38px;
-  width: 30px;
-  height: 30px;
+  right: 28px;
+  width: 19px;
+  height: 19px;
 }
 
 .cloud__body {
   position: relative;
   z-index: 1;
-  min-height: 51px;
-  padding: 14px 18px 15px;
-  border-radius: 27px;
-  background: linear-gradient(180deg, #ffffff 0%, #fcfdff 100%);
+  min-height: 46px;
+  padding: 12px 17px 13px;
+  border-radius: 22px 22px 22px 9px;
+  box-shadow: inset 0 -2px 0 #bacbff55;
+  background: linear-gradient(180deg, #ffffff 0%, #eff4ff 100%);
   color: var(--dd-ink);
-  font-size: 13.2px;
+  font-size: 14px;
   font-weight: 450;
   line-height: 1.56;
   letter-spacing: -0.004em;
@@ -437,7 +444,7 @@
 .thought-trail {
   position: absolute;
   bottom: 4px;
-  left: 256px;
+  left: calc(100% - 174px);
   z-index: 2;
   display: flex;
   flex-direction: column;
@@ -445,11 +452,12 @@
   gap: 4px;
   transform: translateX(-50%);
   pointer-events: none;
-  transition: opacity 600ms var(--dd-ease-out);
+  transition: opacity 180ms ease;
 }
 
 .cloud-root.is-dismissing .thought-trail {
   opacity: 0;
+  transition: opacity 540ms ease 650ms;
 }
 
 .thought {
@@ -460,21 +468,20 @@
 }
 
 .thought--one {
-  width: 20px;
-  height: 20px;
-  opacity: 0.98;
+  width: 14px;
+  height: 14px;
+  margin-left: -14px;
 }
 
 .thought--two {
-  width: 12px;
-  height: 12px;
-  opacity: 0.96;
+  width: 9px;
+  height: 9px;
 }
 
 .thought--three {
   width: 6px;
   height: 6px;
-  opacity: 0.94;
+  margin-left: 7px;
 }
 
 @keyframes thinking-bounce {
@@ -502,6 +509,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .turn, .thought-trail {
+    transition: none !important;
+    transform: none;
+  }
+
   .thinking i {
     animation: none;
     opacity: 0.7;
