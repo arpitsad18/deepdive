@@ -1,0 +1,16 @@
+{
+  "name": "@deepdive/overlay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DeepDive desktop overlay — the DeepSeek whale, hover input, and streamed cloud replies.",
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "env -u ELECTRON_RUN_AS_NODE ELECTRON_OZONE_PLATFORM_HINT=x11 electron --no-sandbox --disable-gpu --ozone-platform=x11 .",
+    "start:x11": "env -u ELECTRON_RUN_AS_NODE ELECTRON_OZONE_PLATFORM_HINT=x11 electron --no-sandbox --disable-gpu --ozone-platform=x11 .",
+    "start:wayland": "env -u ELECTRON_RUN_AS_NODE ELECTRON_OZONE_PLATFORM_HINT=wayland electron ."
+  },
+  "devDependencies": {
+    "electron": "45.8.2"
+  }
+}

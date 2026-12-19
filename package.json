@@ -1,0 +1,14 @@
+{
+  "name": "deepdive",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DeepDive — a personal desktop companion for DeepSeek Harness, starring a living DeepSeek whale.",
+  "license": "MIT",
+  "packageManager": "pnpm@12.18.0",
+  "scripts": {
+    "overlay": "pnpm --filter @deepdive/overlay start",
+    "dev": "pnpm --filter @deepdive/overlay start",
+    "smoke": "node tools/bridge-smoke.mjs",
+    "test": "node --check apps/overlay/main.mjs && node --check apps/overlay/preload.cjs && node --check apps/overlay/src/pet/pet.js && node --check apps/overlay/src/pet/fallback.js && node --check apps/overlay/src/clouds/clouds.js && node --check packages/dsh-assistant/index.js && node --check tools/bridge-smoke.mjs && node --check apps/overlay/src/mascot/build-classic.mjs && echo 'syntax checks passed'"
+  }
+}

@@ -1,0 +1,69 @@
+@font-face {
+  font-family: 'DM Sans';
+  src: url('../../assets/fonts/DMSans-Variable-latin.woff2') format('woff2');
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+  --dd-blue: #4d6bfe;
+  --dd-blue-deep: #334bd6;
+  --dd-ink: #17213f;
+  --dd-ink-soft: #566383;
+  --dd-ink-faint: #8893b0;
+  --dd-mist: #eef2ff;
+  --dd-periwinkle: #dfe6ff;
+  --dd-cloud: #ffffff;
+  --dd-paper: #fbfcff;
+  --dd-blush: #ffb4b9;
+  --dd-danger-ink: #8f4c5b;
+  --dd-ease-out: cubic-bezier(0.2, 0.85, 0.25, 1);
+  --dd-ease-spring: cubic-bezier(0.2, 1.25, 0.3, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent !important;
+  color: var(--dd-ink);
+  font-family: 'DM Sans', 'Noto Sans', 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+::selection {
+  background: rgba(77, 107, 254, 0.2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

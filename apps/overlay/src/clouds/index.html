@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=430, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'none'" />
+    <title>DeepDive Clouds</title>
+    <link rel="stylesheet" href="../shared/base.css" />
+    <link rel="stylesheet" href="./clouds.css" />
+  </head>
+  <body>
+    <main class="cloud-root" aria-label="DeepDive conversation">
+      <div id="thread" class="thread" role="log" aria-live="polite" aria-relevant="additions text"></div>
+      <div class="thought-trail" aria-hidden="true">
+        <i class="thought thought--one"></i>
+        <i class="thought thought--two"></i>
+        <i class="thought thought--three"></i>
+      </div>
+    </main>
+    <script type="module" src="./clouds.js"></script>
+  </body>
+</html>

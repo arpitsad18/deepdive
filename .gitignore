@@ -1,0 +1,14 @@
+node_modules/
+dist/
+out/
+*.log
+.DS_Store
+.env
+.env.*
+coverage/
+.playwright/
+test-results/
+tmp/
+*.tsbuildinfo
+__pycache__/
+*.pyc

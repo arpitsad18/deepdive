@@ -1,0 +1,6 @@
+# DeepDive companion — local bridge between a persistent DSH Assistant session
+# and the DeepDive desktop overlay.
+- insert:
+    - id: deepdive-assistant
+      name: '@local/deepdive-assistant'
+      config: {}

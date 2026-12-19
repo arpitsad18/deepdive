@@ -1,0 +1,259 @@
+/*
+ * Reply clouds. Every cloud is a small piece of weather: a soft white body,
+ * three asymmetric puffs, and a thought trail drifting down toward the whale.
+ */
+.cloud-root {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  width: 100vw;
+  height: 100vh;
+  padding: 28px 16px 34px 18px;
+  overflow: hidden;
+  background: transparent;
+}
+
+.thread {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  width: 100%;
+  gap: 10px;
+}
+
+.turn {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+}
+
+.turn.is-older {
+  opacity: 0.86;
+}
+
+.user-note {
+  align-self: flex-end;
+  max-width: 76%;
+  padding: 6px 11px 7px;
+  border: 1px solid rgba(77, 107, 254, 0.11);
+  border-radius: 14px 14px 5px 14px;
+  background: rgba(255, 255, 255, 0.84);
+  box-shadow: 0 8px 16px -14px rgba(28, 43, 104, 0.3);
+  color: #455375;
+  font-size: 11.5px;
+  font-weight: 450;
+  line-height: 1.45;
+  letter-spacing: -0.002em;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.cloud {
+  position: relative;
+  align-self: flex-start;
+  width: 100%;
+  max-width: 396px;
+  padding-top: 22px;
+  filter:
+    drop-shadow(0 16px 26px rgba(23, 37, 98, 0.19))
+    drop-shadow(0 2px 4px rgba(23, 37, 98, 0.06));
+}
+
+.cloud__shape {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.cloud__puff {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  background: var(--dd-cloud);
+}
+
+.cloud__puff--a {
+  top: 0;
+  left: 24px;
+  width: 42px;
+  height: 42px;
+}
+
+.cloud__puff--b {
+  top: 3px;
+  left: 62px;
+  width: 24px;
+  height: 24px;
+}
+
+.cloud__puff--c {
+  top: 7px;
+  right: 38px;
+  width: 30px;
+  height: 30px;
+}
+
+.cloud__body {
+  position: relative;
+  z-index: 1;
+  min-height: 51px;
+  padding: 14px 18px 15px;
+  border-radius: 27px;
+  background: linear-gradient(180deg, #ffffff 0%, #fcfdff 100%);
+  color: var(--dd-ink);
+  font-size: 13.2px;
+  font-weight: 450;
+  line-height: 1.56;
+  letter-spacing: -0.004em;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.cloud__text {
+  display: inline;
+}
+
+.cloud--error .cloud__puff,
+.cloud--error .cloud__body {
+  background: #fffafb;
+}
+
+.cloud--error .cloud__body {
+  color: #5e3641;
+}
+
+.cloud__error {
+  display: block;
+  margin-top: 6px;
+  color: var(--dd-danger-ink);
+  font-size: 11.5px;
+  line-height: 1.45;
+  letter-spacing: -0.002em;
+}
+
+.cloud__note {
+  display: block;
+  margin-top: 5px;
+  color: var(--dd-ink-faint);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.thinking {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 21px;
+}
+
+.thinking i {
+  display: block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--dd-blue);
+  opacity: 0.45;
+  animation: thinking-bounce 1.15s ease-in-out infinite;
+}
+
+.thinking i:nth-child(2) {
+  animation-delay: 0.14s;
+}
+
+.thinking i:nth-child(3) {
+  animation-delay: 0.28s;
+}
+
+.caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.02em;
+  margin-left: 2px;
+  border-radius: 2px;
+  background: var(--dd-blue);
+  vertical-align: -0.16em;
+  animation: caret-blink 1.05s steps(1, end) infinite;
+}
+
+/* Thought trail: [large] ... [small], falling toward the whale below. */
+.thought-trail {
+  position: absolute;
+  bottom: 4px;
+  left: 256px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.thought {
+  display: block;
+  border-radius: 50%;
+  background: var(--dd-cloud);
+  filter: drop-shadow(0 4px 6px rgba(23, 37, 98, 0.14));
+}
+
+.thought--one {
+  width: 20px;
+  height: 20px;
+  opacity: 0.98;
+}
+
+.thought--two {
+  width: 12px;
+  height: 12px;
+  opacity: 0.96;
+}
+
+.thought--three {
+  width: 6px;
+  height: 6px;
+  opacity: 0.94;
+}
+
+@keyframes thinking-bounce {
+  0%,
+  70%,
+  100% {
+    opacity: 0.38;
+    transform: translateY(0);
+  }
+  35% {
+    opacity: 0.95;
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes caret-blink {
+  0%,
+  48% {
+    opacity: 1;
+  }
+  49%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thinking i {
+    animation: none;
+    opacity: 0.7;
+  }
+
+  .caret {
+    animation: none;
+    opacity: 1;
+  }
+}

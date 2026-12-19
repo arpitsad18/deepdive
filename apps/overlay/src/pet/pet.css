@@ -1,0 +1,219 @@
+.stage {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  -webkit-app-region: no-drag;
+}
+
+/* The whale is the only permanently interactive thing in the window. */
+.pet-hit {
+  position: absolute;
+  left: 50%;
+  bottom: -2px;
+  z-index: 2;
+  width: 256px;
+  height: 256px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  outline: none;
+  cursor: default;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+
+.pet-hit:focus-visible {
+  box-shadow: 0 0 0 2px rgba(77, 107, 254, 0.34);
+}
+
+.whale {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+/* The hover input is a small cloud that lifts out above the whale. */
+.input-cloud {
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  z-index: 4;
+  padding-top: 18px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(10px) scale(0.97);
+  transform-origin: 55% 100%;
+  transition:
+    opacity 160ms ease,
+    transform 320ms var(--dd-ease-spring);
+  will-change: transform, opacity;
+}
+
+.stage.is-input-visible .input-cloud {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+}
+
+.input-cloud__float {
+  position: relative;
+  filter:
+    drop-shadow(0 14px 22px rgba(24, 38, 96, 0.2))
+    drop-shadow(0 2px 3px rgba(24, 38, 96, 0.06));
+}
+
+.input-cloud__puffs {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.puff {
+  position: absolute;
+  display: block;
+  background: var(--dd-cloud);
+  border-radius: 50%;
+}
+
+.puff--a {
+  top: -10px;
+  left: 24px;
+  width: 27px;
+  height: 27px;
+}
+
+.puff--b {
+  top: -16px;
+  left: 46px;
+  width: 14px;
+  height: 14px;
+}
+
+.puff--c {
+  top: -7px;
+  right: 36px;
+  width: 20px;
+  height: 20px;
+}
+
+.input-cloud__body {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 47px;
+  padding: 10px 11px 10px 16px;
+  border-radius: 25px;
+  background: linear-gradient(180deg, #ffffff 0%, #fdfdff 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: box-shadow 180ms ease;
+}
+
+.stage.is-input-focused .input-cloud__body {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 0 0 1.5px rgba(77, 107, 254, 0.38);
+}
+
+.stage.is-input-error .input-cloud__body {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 0 0 1.5px rgba(188, 104, 117, 0.36);
+}
+
+.prompt {
+  flex: 1 1 auto;
+  display: block;
+  width: 100%;
+  min-height: 21px;
+  max-height: 42px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--dd-ink);
+  caret-color: var(--dd-blue);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: -0.004em;
+  resize: none;
+  scrollbar-width: none;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.prompt::-webkit-scrollbar {
+  display: none;
+}
+
+.prompt::placeholder {
+  color: #7885a6;
+  font-weight: 450;
+  opacity: 1;
+}
+
+.key-hint {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 21px;
+  height: 21px;
+  margin-bottom: 1px;
+  border: 1px solid rgba(77, 107, 254, 0.14);
+  border-radius: 7px;
+  background: #f2f5ff;
+  color: #6070a5;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  transition:
+    background-color 180ms ease,
+    opacity 180ms ease;
+}
+
+.stage.is-input-focused .key-hint {
+  background: #e8edff;
+}
+
+.stage.is-busy .key-hint {
+  opacity: 0.46;
+}
+
+.input-error {
+  display: none;
+  max-width: 100%;
+  margin: 7px 10px 0;
+  padding: 6px 10px;
+  border: 1px solid rgba(190, 112, 124, 0.2);
+  border-radius: 13px;
+  background: rgba(255, 247, 248, 0.97);
+  color: var(--dd-danger-ink);
+  font-size: 11px;
+  font-weight: 450;
+  line-height: 1.4;
+  letter-spacing: -0.002em;
+}
+
+.stage.is-input-error .input-error {
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .input-cloud {
+    transition: opacity 80ms linear;
+    transform: none;
+  }
+
+  .stage.is-input-visible .input-cloud {
+    transform: none;
+  }
+}

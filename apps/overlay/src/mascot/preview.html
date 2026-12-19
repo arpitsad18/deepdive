@@ -1,0 +1,1280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeepDive · Whale mascot review</title>
+<meta name="color-scheme" content="light">
+<meta name="description" content="Interactive review sheet for the DeepDive <dd-whale> animated mascot: nine states, light and dark backdrops, gaze, poke and reply-pulse testing.">
+<link rel="icon" href="data:,">
+<style>
+  @font-face {
+    font-family: "DM Sans";
+    src: url("../../assets/fonts/DMSans-Variable-latin.woff2") format("woff2");
+    font-weight: 100 1000;
+    font-style: normal;
+    font-display: swap;
+  }
+
+  :root {
+    --paper: #EEF0F6;
+    --panel: #FBFCFE;
+    --ink: #18214D;
+    --ink-soft: #4F597A;
+    --muted: #7C86A3;
+    --line: rgba(24, 33, 77, 0.10);
+    --line-strong: rgba(24, 33, 77, 0.16);
+    --blue: #4D6BFE;
+    --blue-deep: #3149D6;
+    --blue-soft: #E8EDFF;
+    --blue-hair: rgba(77, 107, 254, 0.20);
+    --blush: #FF9C8B;
+    --cream: #FBF7F0;
+    --radius-lg: 28px;
+    --radius-md: 18px;
+    --radius-sm: 12px;
+    --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    --sans: "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+
+  html { min-height: 100%; background: var(--paper); }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    background:
+      radial-gradient(1100px 520px at 82% -8%, rgba(77, 107, 254, 0.11), transparent 64%),
+      radial-gradient(900px 460px at 6% 2%, rgba(255, 156, 139, 0.07), transparent 58%),
+      var(--paper);
+  }
+  body[data-view="hero"] { overflow: hidden; background: #0c1226; }
+
+  button { font-family: inherit; }
+  code {
+    font-family: var(--mono);
+    font-size: 0.92em;
+    letter-spacing: -0.01em;
+  }
+  :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+  .page {
+    width: min(1340px, calc(100% - 56px));
+    margin: 0 auto;
+    padding: 22px 0 38px;
+  }
+
+  /* ---------- top bar ---------- */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 6px 2px 22px;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 14px;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    white-space: nowrap;
+  }
+  .brand-mark {
+    position: relative;
+    width: 19px;
+    height: 19px;
+    flex: none;
+    border-radius: 50% 50% 46% 54% / 54% 54% 46% 46%;
+    background:
+      radial-gradient(circle at 34% 26%, #FFFFFF 0 8%, transparent 34%),
+      linear-gradient(140deg, #A4B6FF 0%, #5A76FF 46%, #344BD8 100%);
+    box-shadow: inset 0 0 0 1.4px rgba(24, 33, 77, 0.82);
+  }
+  .brand-mark::after {
+    content: "";
+    position: absolute;
+    left: 3px;
+    bottom: 3px;
+    width: 9px;
+    height: 5px;
+    border-radius: 50%;
+    background: #F8FAFF;
+    transform: rotate(-18deg);
+    opacity: 0.92;
+  }
+  .brand-slash { color: var(--muted); font-weight: 400; }
+  .brand-sub { color: var(--ink-soft); font-weight: 500; }
+  .top-meta {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    color: var(--ink-soft);
+    font-size: 11.5px;
+    letter-spacing: 0.005em;
+    white-space: nowrap;
+  }
+  .top-meta .tag {
+    padding: 3px 8px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.56);
+    color: var(--ink);
+    font-size: 10.5px;
+    font-weight: 650;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .meta-dot { width: 3px; height: 3px; border-radius: 50%; background: var(--muted); opacity: 0.7; }
+
+  /* ---------- intro ---------- */
+  .intro {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+    align-items: end;
+    gap: 44px;
+    padding: 22px 2px 28px;
+  }
+  .eyebrow {
+    margin: 0 0 9px;
+    color: var(--blue-deep);
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+  }
+  h1 {
+    margin: 0;
+    font-size: clamp(38px, 4.1vw, 55px);
+    font-weight: 650;
+    line-height: 0.98;
+    letter-spacing: -0.038em;
+    text-wrap: balance;
+  }
+  .lede {
+    justify-self: end;
+    margin: 0 0 3px;
+    max-width: 47ch;
+    color: var(--ink-soft);
+    font-size: 13.5px;
+    line-height: 1.58;
+    text-wrap: pretty;
+  }
+
+  /* ---------- hero ---------- */
+  .hero-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+    align-items: start;
+    gap: 22px;
+    width: min(1060px, 100%);
+    margin: 0 auto;
+  }
+
+  .hero-stage {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    border: 1px solid transparent;
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    isolation: isolate;
+    transition: background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease;
+    user-select: none;
+  }
+  .hero-stage[data-theme="light"] {
+    --stage-fg: var(--ink);
+    --stage-muted: rgba(24, 33, 77, 0.55);
+    --stage-chip-bg: rgba(255, 255, 255, 0.74);
+    --stage-chip-line: rgba(24, 33, 77, 0.09);
+    --stage-seg-bg: rgba(255, 255, 255, 0.62);
+    --stage-seg-active-bg: var(--ink);
+    --stage-seg-active-fg: #FFFFFF;
+    --stage-halo: rgba(77, 107, 254, 0.14);
+    background:
+      radial-gradient(120% 110% at 24% 8%, #FFFFFF 0%, #F3F6FD 46%, #E4EAF9 100%);
+    border-color: rgba(24, 33, 77, 0.08);
+    color: var(--ink);
+  }
+  .hero-stage[data-theme="dark"] {
+    --stage-fg: #EDF1FF;
+    --stage-muted: rgba(226, 233, 255, 0.60);
+    --stage-chip-bg: rgba(17, 25, 52, 0.62);
+    --stage-chip-line: rgba(255, 255, 255, 0.11);
+    --stage-seg-bg: rgba(17, 25, 52, 0.55);
+    --stage-seg-active-bg: #E9EDFF;
+    --stage-seg-active-fg: #161E3A;
+    --stage-halo: rgba(122, 146, 255, 0.18);
+    background:
+      radial-gradient(120% 110% at 24% 8%, #1E294C 0%, #141C38 48%, #0C1227 100%);
+    border-color: rgba(255, 255, 255, 0.08);
+    color: #E8EDFF;
+  }
+  .hero-stage::before {
+    content: "";
+    position: absolute;
+    width: min(64%, 64vmin);
+    aspect-ratio: 1 / 1;
+    border-radius: 50%;
+    background: radial-gradient(circle, var(--stage-halo) 0%, transparent 68%);
+    pointer-events: none;
+    z-index: 0;
+  }
+  .stage-top {
+    position: absolute;
+    inset: 18px 18px auto 18px;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    pointer-events: none;
+  }
+  .stage-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 10px 6px 9px;
+    border: 1px solid var(--stage-chip-line);
+    border-radius: 999px;
+    background: var(--stage-chip-bg);
+    color: var(--stage-fg);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .chip-dot {
+    width: 6px;
+    height: 6px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--blush);
+  }
+  .theme-toggle {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--stage-chip-line);
+    border-radius: 999px;
+    background: var(--stage-seg-bg);
+    pointer-events: auto;
+  }
+  .theme-btn {
+    appearance: none;
+    border: 0;
+    border-radius: 999px;
+    padding: 5px 10px;
+    background: transparent;
+    color: var(--stage-muted);
+    font-size: 10.5px;
+    font-weight: 650;
+    letter-spacing: 0.015em;
+    cursor: pointer;
+    transition: background-color 0.18s ease, color 0.18s ease;
+  }
+  .theme-btn:hover { color: var(--stage-fg); }
+  .theme-btn[aria-pressed="true"] {
+    background: var(--stage-seg-active-bg);
+    color: var(--stage-seg-active-fg);
+  }
+  .hero-whale-wrap {
+    position: relative;
+    z-index: 1;
+    width: 88%;
+    aspect-ratio: 1 / 1;
+  }
+  .hero-whale-wrap dd-whale {
+    inline-size: 100%;
+    block-size: 100%;
+    cursor: pointer;
+  }
+  .stage-hint {
+    position: absolute;
+    left: 18px;
+    right: 18px;
+    bottom: 16px;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    margin: 0;
+    color: var(--stage-muted);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.005em;
+    text-align: center;
+    pointer-events: none;
+  }
+  .hint-sep { opacity: 0.5; }
+
+  /* ---------- hero controls ---------- */
+  .hero-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+    min-height: 100%;
+    padding: 21px 21px 20px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--panel);
+    box-shadow: 0 28px 60px -46px rgba(18, 28, 72, 0.45);
+  }
+  .control-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .control-head .eyebrow { margin-bottom: 0; }
+  .control-note {
+    margin: 0;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: -0.01em;
+  }
+  .state-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .state-btn {
+    appearance: none;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    min-height: 60px;
+    padding: 10px 11px 9px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: #FFFFFF;
+    color: var(--ink);
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+  }
+  .state-btn:hover {
+    border-color: var(--blue-hair);
+    background: #F7F9FF;
+  }
+  .state-btn[aria-pressed="true"] {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: #FFFFFF;
+    box-shadow: 0 12px 22px -16px rgba(24, 33, 77, 0.75);
+  }
+  .state-label {
+    font-size: 13px;
+    font-weight: 650;
+    letter-spacing: -0.008em;
+    line-height: 1.25;
+  }
+  .state-note {
+    color: var(--ink-soft);
+    font-size: 10.5px;
+    line-height: 1.28;
+    text-wrap: pretty;
+  }
+  .state-btn[aria-pressed="true"] .state-note { color: rgba(255, 255, 255, 0.66); }
+
+  .readout {
+    margin-top: 1px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+  }
+  .readout-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .readout-name {
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+  }
+  .readout-badge {
+    display: inline-flex;
+    align-items: center;
+    min-height: 20px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: var(--blue-soft);
+    color: var(--blue-deep);
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }
+  .readout-desc {
+    margin: 7px 0 0;
+    min-height: 39px;
+    color: var(--ink-soft);
+    font-size: 12.5px;
+    line-height: 1.52;
+    text-wrap: pretty;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .action {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #FFFFFF;
+    color: var(--ink);
+    font-size: 12px;
+    font-weight: 650;
+    letter-spacing: -0.005em;
+    cursor: pointer;
+    transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+  }
+  .action:hover { border-color: var(--blue-hair); color: var(--blue-deep); background: #F7F9FF; }
+  .action:active { transform: translateY(1px); }
+  .action.primary {
+    border-color: var(--blue);
+    background: var(--blue);
+    color: #FFFFFF;
+    box-shadow: 0 12px 22px -16px rgba(77, 107, 254, 0.9);
+  }
+  .action.primary:hover { border-color: #3F5BF0; background: #3F5BF0; color: #FFFFFF; }
+  .action[aria-pressed="true"] {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: #FFFFFF;
+  }
+  .action .kbd {
+    padding: 2px 5px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.18);
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+    opacity: 0.9;
+  }
+
+  .api-glance {
+    padding-top: 11px;
+    border-top: 1px solid var(--line);
+  }
+  .api-title {
+    margin: 0 0 6px;
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+  }
+  .api-list {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px 8px;
+    margin: 0;
+  }
+  .api-list div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .api-list dt {
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 9.8px;
+    letter-spacing: -0.03em;
+    line-height: 1.35;
+    white-space: nowrap;
+  }
+  .api-list dd {
+    margin: 0;
+    color: var(--muted);
+    font-size: 10px;
+    line-height: 1.3;
+    white-space: nowrap;
+  }
+
+  .motion-toggle {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-top: auto;
+    padding-top: 13px;
+    border-top: 1px solid var(--line);
+    cursor: pointer;
+  }
+  .motion-toggle.is-disabled { cursor: default; }
+  .motion-toggle input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .switch {
+    position: relative;
+    flex: none;
+    width: 32px;
+    height: 18px;
+    margin-top: 1px;
+    border: 1px solid rgba(24, 33, 77, 0.12);
+    border-radius: 999px;
+    background: #D8DDEB;
+    transition: background-color 0.18s ease, border-color 0.18s ease;
+  }
+  .switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    box-shadow: 0 1px 2px rgba(24, 33, 77, 0.25);
+    transition: transform 0.18s ease;
+  }
+  .motion-toggle input:checked + .switch { background: var(--blue); border-color: var(--blue); }
+  .motion-toggle input:checked + .switch::after { transform: translateX(14px); }
+  .motion-toggle input:focus-visible + .switch { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .motion-toggle input:disabled + .switch { opacity: 0.66; }
+  .motion-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .motion-title { font-size: 12px; font-weight: 650; letter-spacing: -0.005em; }
+  .motion-sub { color: var(--muted); font-size: 10.8px; line-height: 1.38; }
+
+  /* ---------- state sheets ---------- */
+  .sheets-section {
+    width: min(1340px, 100%);
+    margin: 42px auto 0;
+  }
+  .section-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 0 2px 15px;
+  }
+  h2 {
+    margin: 0;
+    font-size: 23px;
+    font-weight: 650;
+    line-height: 1.1;
+    letter-spacing: -0.028em;
+  }
+  .section-note {
+    max-width: 56ch;
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 11.5px;
+    line-height: 1.5;
+    text-align: right;
+    text-wrap: pretty;
+  }
+  .section-note code {
+    padding: 1px 5px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.6);
+    font-size: 10px;
+  }
+  .sheets {
+    --whale-size: 148px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+  }
+  .sheet {
+    position: relative;
+    overflow: hidden;
+    padding: 17px 18px 15px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-lg);
+  }
+  .sheet.light {
+    background: radial-gradient(120% 120% at 20% 0%, #FFFFFF 0%, #F2F5FC 55%, #E5EAFA 100%);
+    border-color: rgba(24, 33, 77, 0.08);
+    color: var(--ink);
+  }
+  .sheet.dark {
+    background: radial-gradient(120% 120% at 20% 0%, #1E294C 0%, #141C38 55%, #0C1227 100%);
+    border-color: rgba(255, 255, 255, 0.08);
+    color: #E8EDFF;
+  }
+  .sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 3px;
+  }
+  .sheet-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 650;
+    letter-spacing: 0.005em;
+  }
+  .sheet-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; }
+  .sheet.light .sheet-dot { background: var(--blue); }
+  .sheet.dark .sheet-dot { background: #A7B8FF; }
+  .sheet-meta {
+    color: rgba(24, 33, 77, 0.46);
+    font-size: 10px;
+    font-weight: 650;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .sheet.dark .sheet-meta { color: rgba(226, 233, 255, 0.46); }
+  .sheet-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 13px;
+  }
+  .cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    padding: 9px 6px 8px;
+    border: 1px solid rgba(24, 33, 77, 0.045);
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.52);
+  }
+  .sheet.dark .cell {
+    border-color: rgba(255, 255, 255, 0.055);
+    background: rgba(13, 20, 43, 0.34);
+  }
+  .cell dd-whale {
+    flex: none;
+    inline-size: var(--whale-size);
+    block-size: var(--whale-size);
+  }
+  .cell-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    min-width: 0;
+    text-align: center;
+  }
+  .cell-name {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.105em;
+    line-height: 1.3;
+    text-transform: uppercase;
+  }
+  .sheet.dark .cell-name { color: #F0F3FF; }
+  .cell-note {
+    color: rgba(24, 33, 77, 0.56);
+    font-size: 10.5px;
+    line-height: 1.3;
+    text-wrap: balance;
+  }
+  .sheet.dark .cell-note { color: rgba(226, 233, 255, 0.56); }
+
+  /* ---------- footer ---------- */
+  .footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    margin-top: 24px;
+    padding: 15px 2px 0;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.5;
+  }
+  .footer code { color: var(--ink-soft); }
+  .footer-dot { width: 3px; height: 3px; border-radius: 50%; background: var(--muted); display: inline-block; margin: 0 7px; vertical-align: middle; }
+
+  /* ---------- isolated sheet view (for review + screenshots) ---------- */
+  body[data-view="sheet"] .intro,
+  body[data-view="sheet"] .hero-panel,
+  body[data-view="sheet"] .footer { display: none; }
+  body[data-view="sheet"] .page { width: min(1180px, calc(100% - 56px)); padding-top: 24px; }
+  body[data-view="sheet"] .sheets-section { margin-top: 0; width: 100%; }
+  body[data-view="sheet"] .section-head { align-items: center; padding-bottom: 20px; }
+  body[data-view="sheet"] .section-note { display: none; }
+  body[data-view="sheet"] .sheets {
+    --whale-size: 228px;
+    display: block;
+  }
+  body[data-view="sheet"] .sheet { display: none; padding: 26px 26px 22px; border-radius: 32px; }
+  body[data-view="sheet"] .sheet.is-active { display: block; }
+  body[data-view="sheet"] .sheet-grid { gap: 12px; margin-top: 18px; }
+  body[data-view="sheet"] .cell { gap: 8px; padding: 13px 12px 13px; border-radius: 20px; }
+  body[data-view="sheet"] .cell-name { font-size: 11.5px; }
+  body[data-view="sheet"] .cell-note { font-size: 11.5px; }
+
+  /* ---------- clean hero close-up view (for screenshots) ---------- */
+  body[data-view="hero"] .page { width: 100%; max-width: none; margin: 0; padding: 0; }
+  body[data-view="hero"] .topbar,
+  body[data-view="hero"] .intro,
+  body[data-view="hero"] .hero-controls,
+  body[data-view="hero"] .sheets-section,
+  body[data-view="hero"] .footer,
+  body[data-view="hero"] .stage-top,
+  body[data-view="hero"] .stage-hint { display: none !important; }
+  body[data-view="hero"] .hero-panel { display: block; width: 100%; margin: 0; }
+  body[data-view="hero"] .hero-stage {
+    width: 100vw;
+    height: 100vh;
+    max-width: none;
+    aspect-ratio: auto;
+    border: 0;
+    border-radius: 0;
+    display: grid;
+    place-items: center;
+  }
+  body[data-view="hero"] .hero-stage::before { width: min(72vw, 72vh); }
+  body[data-view="hero"] .hero-whale-wrap {
+    width: min(95vw, 95vh);
+    height: min(95vw, 95vh);
+    aspect-ratio: auto;
+  }
+
+  /* ---------- boot error ---------- */
+  .boot-error {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    z-index: 20;
+    width: min(560px, calc(100% - 32px));
+    padding: 14px 16px;
+    border: 1px solid rgba(255, 156, 139, 0.55);
+    border-radius: 14px;
+    background: #FFF7F4;
+    color: #5A2A22;
+    font-size: 12.5px;
+    line-height: 1.5;
+    transform: translateX(-50%);
+    box-shadow: 0 18px 40px -24px rgba(60, 20, 10, 0.4);
+  }
+  .boot-error strong { display: block; margin-bottom: 2px; font-weight: 700; }
+  .boot-error p { margin: 0; }
+
+  /* ---------- responsive ---------- */
+  @media (max-width: 1120px) {
+    .hero-panel { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+    .hero-controls { gap: 11px; padding: 18px 18px 16px; }
+    .state-btn { min-height: 56px; padding: 8px 10px 7px; }
+    .api-list dd { font-size: 9.6px; }
+    .sheets { --whale-size: 132px; }
+    .sheet { padding: 15px 14px 13px; }
+  }
+  @media (max-width: 940px) {
+    .page { width: min(100% - 36px, 720px); padding-top: 16px; }
+    .topbar { padding-bottom: 16px; }
+    .intro { grid-template-columns: 1fr; gap: 16px; padding: 14px 2px 22px; }
+    .lede { justify-self: start; max-width: 56ch; }
+    .hero-panel { grid-template-columns: 1fr; width: 100%; gap: 16px; }
+    .hero-stage { max-width: 600px; margin: 0 auto; }
+    .hero-controls { max-width: 600px; width: 100%; margin: 0 auto; }
+    .sheets { grid-template-columns: 1fr; --whale-size: 160px; }
+    .section-head { flex-direction: column; align-items: flex-start; gap: 8px; }
+    .section-note { text-align: left; max-width: 64ch; }
+    .footer { flex-direction: column; align-items: flex-start; gap: 4px; }
+    .top-meta .meta-long { display: none; }
+  }
+  @media (max-width: 560px) {
+    .page { width: calc(100% - 26px); }
+    .brand-sub, .brand-slash { display: none; }
+    .top-meta { font-size: 10.5px; gap: 6px; }
+    .top-meta .tag { padding: 2px 6px; }
+    h1 { font-size: 38px; }
+    .state-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sheets { --whale-size: 104px; }
+    .sheet { border-radius: 22px; padding: 13px 10px 11px; }
+    .sheet-grid { gap: 6px; margin-top: 10px; }
+    .cell { padding: 7px 3px 7px; border-radius: 13px; gap: 5px; }
+    .cell-note { font-size: 9.5px; }
+    .cell-name { font-size: 9.5px; letter-spacing: 0.08em; }
+    .sheet-meta { display: none; }
+    body[data-view="sheet"] .page { width: calc(100% - 24px); padding-top: 14px; }
+    body[data-view="sheet"] .sheets { --whale-size: 112px; }
+    body[data-view="sheet"] .sheet { padding: 16px 10px 12px; }
+    body[data-view="sheet"] .sheet-grid { gap: 6px; }
+    body[data-view="sheet"] .cell { padding: 8px 4px; }
+    body[data-view="sheet"] .cell-note { font-size: 9.5px; }
+    body[data-view="sheet"] .cell-name { font-size: 9.5px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+</style>
+</head>
+<body data-view="full">
+<div class="page">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span>DeepDive</span>
+      <span class="brand-slash">/</span>
+      <span class="brand-sub">Mascot review</span>
+    </div>
+    <div class="top-meta">
+      <span class="tag">v1</span>
+      <span>220 px overlay target</span>
+      <span class="meta-dot meta-long" aria-hidden="true"></span>
+      <span class="meta-long">Vector SVG</span>
+      <span class="meta-dot meta-long" aria-hidden="true"></span>
+      <span class="meta-long">No dependencies</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="intro">
+      <div>
+        <p class="eyebrow">Mascot specimen · interactive review</p>
+        <h1>The whale, awake.</h1>
+      </div>
+      <p class="lede">A plush, 2.5D take on the DeepSeek whale: the curled silhouette, lifted tail and white belly stay as pose memory. The character comes from the glossy eye, tapered white brow, small smile and warm cheek — plus a body that moves like a soft toy, not a sticker.</p>
+    </section>
+
+    <section class="hero-panel" aria-label="Interactive whale hero">
+      <div class="hero-stage" id="heroStage" data-theme="light">
+        <div class="stage-top">
+          <span class="stage-chip"><span class="chip-dot" aria-hidden="true"></span>hero · live</span>
+          <div class="theme-toggle" role="group" aria-label="Hero backdrop">
+            <button type="button" class="theme-btn" data-theme="light" aria-pressed="true">Light</button>
+            <button type="button" class="theme-btn" data-theme="dark" aria-pressed="false">Dark</button>
+          </div>
+        </div>
+        <div class="hero-whale-wrap">
+          <dd-whale id="heroWhale" state="idle" aria-label="Interactive DeepDive whale mascot"></dd-whale>
+        </div>
+        <p class="stage-hint">
+          <span>Move to guide the gaze</span>
+          <span class="hint-sep" aria-hidden="true">·</span>
+          <span>Click the whale to poke</span>
+        </p>
+      </div>
+
+      <aside class="hero-controls" aria-label="State and motion controls">
+        <div class="control-head">
+          <p class="eyebrow">State</p>
+          <p class="control-note">setState(name)</p>
+        </div>
+
+        <div class="state-grid" id="stateGrid" role="group" aria-label="Whale state"></div>
+
+        <div class="readout" aria-live="polite">
+          <div class="readout-head">
+            <span class="readout-name" id="readoutName">Idle</span>
+            <span class="readout-badge" id="readoutBadge">setState("idle")</span>
+          </div>
+          <p class="readout-desc" id="readoutDesc">The resting float: slow bob, breathing shadow, occasional blink and two quiet ambient bubbles.</p>
+        </div>
+
+        <div class="actions" aria-label="Poke and reply actions">
+          <button type="button" class="action primary" id="pulseBtn" title="Call pulse(1) on the hero">Pulse <span class="kbd">pulse(1)</span></button>
+          <button type="button" class="action" id="pokeBtn" title="Call poke() on the hero">Poke</button>
+          <button type="button" class="action" id="streamBtn" aria-pressed="false" title="Switch to replying and pulse on a token-like cadence for three seconds">Stream reply</button>
+        </div>
+
+        <div class="api-glance" aria-label="Element API at a glance">
+          <p class="api-title">API at a glance</p>
+          <dl class="api-list">
+            <div><dt>setState(name)</dt><dd>mood + face</dd></div>
+            <div><dt>setGaze(dx,dy)</dt><dd>pupils + tilt</dd></div>
+            <div><dt>pulse(strength)</dt><dd>reply spring</dd></div>
+            <div><dt>poke()</dt><dd>squish + return</dd></div>
+          </dl>
+        </div>
+
+        <label class="motion-toggle" id="motionToggle">
+          <input type="checkbox" id="reduceToggle">
+          <span class="switch" aria-hidden="true"></span>
+          <span class="motion-copy">
+            <span class="motion-title">Reduce motion</span>
+            <span class="motion-sub" id="motionSub">Stops float, particles and spring; states still change.</span>
+          </span>
+        </label>
+      </aside>
+    </section>
+
+    <section class="sheets-section" aria-labelledby="sheetsTitle">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">State sheet</p>
+          <h2 id="sheetsTitle">Nine moods, two backdrops.</h2>
+        </div>
+        <p class="section-note">Sheet poses are held still for side-by-side comparison; the hero above is the living version. Isolate one sheet with <code>?view=sheet&amp;theme=dark</code>, or a clean close-up with <code>?view=hero&amp;theme=light&amp;state=idle&amp;still=1</code>.</p>
+      </div>
+      <div class="sheets">
+        <section class="sheet light" data-theme="light" aria-label="All nine states on a light backdrop">
+          <div class="sheet-head">
+            <span class="sheet-title"><span class="sheet-dot" aria-hidden="true"></span>Light backdrop</span>
+            <span class="sheet-meta">9 states · still poses</span>
+          </div>
+          <div class="sheet-grid" data-sheet="light"></div>
+        </section>
+        <section class="sheet dark" data-theme="dark" aria-label="All nine states on a dark backdrop">
+          <div class="sheet-head">
+            <span class="sheet-title"><span class="sheet-dot" aria-hidden="true"></span>Dark backdrop</span>
+            <span class="sheet-meta">9 states · still poses</span>
+          </div>
+          <div class="sheet-grid" data-sheet="dark"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span><code>&lt;dd-whale&gt;</code> · vector SVG in shadow DOM<span class="footer-dot" aria-hidden="true"></span>rAF pose + under-damped springs</span>
+    <span>No filters<span class="footer-dot" aria-hidden="true"></span>No network assets<span class="footer-dot" aria-hidden="true"></span>Pauses when hidden or off-screen</span>
+  </footer>
+</div>
+
+<div class="boot-error" id="bootError" role="alert" hidden>
+  <strong>The preview could not load the whale module.</strong>
+  <p id="bootErrorText">Make sure whale.classic.js sits next to preview.html, or serve the folder over HTTP. You can rebuild the file:// mirror with <code>node build-classic.mjs</code>.</p>
+</div>
+
+<script>
+  window.__whaleBootError = function (message) {
+    var el = document.getElementById('bootError');
+    if (!el) return;
+    el.hidden = false;
+    if (message) {
+      var text = document.getElementById('bootErrorText');
+      if (text) text.textContent = message;
+    }
+  };
+
+  (function loadWhaleScript() {
+    var script = document.createElement('script');
+    if (location.protocol === 'file:') {
+      // External ES modules are blocked on file:// URLs, so the preview uses the generated classic mirror.
+      script.src = './whale.classic.js';
+    } else {
+      script.type = 'module';
+      script.src = './whale.js';
+    }
+    script.onerror = function () {
+      window.__whaleBootError('Could not load ' + script.src + '. Run "node build-classic.mjs" in this folder to regenerate whale.classic.js, or serve the folder over HTTP.');
+    };
+    document.head.appendChild(script);
+  })();
+</script>
+
+<script>
+(function () {
+  'use strict';
+
+  var STATES = [
+    {
+      id: 'idle', label: 'Idle', note: 'Floats, blinks, wanders',
+      readout: 'The resting float: slow bob, breathing shadow, occasional blink and two quiet ambient bubbles.'
+    },
+    {
+      id: 'sleepy', label: 'Sleepy', note: 'Dozes; breath slows',
+      readout: 'Eyes closed, head drooped, slow breathing and a rising Zzz. The tail and flipper relax outward.'
+    },
+    {
+      id: 'hover', label: 'Hover', note: 'Perks up; eyes widen',
+      readout: 'Wakes and leans forward: widened eye, lifted brow, perked flipper and tail, with a small expectant smile.'
+    },
+    {
+      id: 'listening', label: 'Listening', note: 'Tilts up; quiet “o”',
+      readout: 'Attentive: gaze lifts, brow rises, the mouth rounds into a small “o” and the body holds stiller.'
+    },
+    {
+      id: 'thinking', label: 'Thinking', note: 'Looks up; thought trail',
+      readout: 'Eyes look up and away, the head tilts toward the idea, the tail curls and a small trail of thought bubbles floats up.'
+    },
+    {
+      id: 'replying', label: 'Replying', note: 'Open smile; pulse()',
+      readout: 'Open talking smile with a gentle bob. Call pulse() as tokens stream in for a subtle spring pop; “Stream reply” simulates it.'
+    },
+    {
+      id: 'happy', label: 'Happy', note: 'Tail flick + sparkles',
+      readout: 'Closed happy eyes, a little hop, a flicking tail, perked flipper and three restrained sparkles.'
+    },
+    {
+      id: 'error', label: 'Error', note: 'Drooped; muted; worried',
+      readout: 'The palette drops to dusky blue-grays, the body droops, the brow tilts into worry and the mouth frowns; one small droplet.'
+    },
+    {
+      id: 'poked', label: 'Poked', note: 'Squish, ripple, droplets',
+      readout: 'A quick squish and recoil away from the click, ground ripple, two droplets, wide eye and small “o”. poke() then returns to the previous state.'
+    }
+  ];
+
+  var byId = {};
+  for (var i = 0; i < STATES.length; i += 1) byId[STATES[i].id] = STATES[i];
+
+  function initPreview() {
+    var params = new URLSearchParams(location.search);
+    var viewParam = params.get('view');
+    var view = (viewParam === 'sheet' || viewParam === 'hero') ? viewParam : 'full';
+    var theme = params.get('theme') === 'dark' ? 'dark' : 'light';
+    var stateParam = params.get('state');
+    var initialState = (stateParam && byId[stateParam]) ? stateParam : 'idle';
+    var still = params.get('still') === '1';
+    var stateParamValid = !!(stateParam && byId[stateParam]);
+
+    document.body.dataset.view = view;
+
+    var hero = document.getElementById('heroWhale');
+    var stage = document.getElementById('heroStage');
+    var stateGrid = document.getElementById('stateGrid');
+    var readoutName = document.getElementById('readoutName');
+    var readoutBadge = document.getElementById('readoutBadge');
+    var readoutDesc = document.getElementById('readoutDesc');
+    var pulseBtn = document.getElementById('pulseBtn');
+    var pokeBtn = document.getElementById('pokeBtn');
+    var streamBtn = document.getElementById('streamBtn');
+    var reduceToggle = document.getElementById('reduceToggle');
+    var motionToggle = document.getElementById('motionToggle');
+    var motionSub = document.getElementById('motionSub');
+    var sheetsTitle = document.getElementById('sheetsTitle');
+    var motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+
+    /* ---------- sheets ---------- */
+    function buildSheet(themeName) {
+      var grid = document.querySelector('.sheet-grid[data-sheet="' + themeName + '"]');
+      if (!grid) return;
+      STATES.forEach(function (state) {
+        var cell = document.createElement('div');
+        cell.className = 'cell';
+        var whale = document.createElement('dd-whale');
+        whale.setAttribute('motion', 'reduced');
+        whale.setAttribute('state', state.id);
+        whale.setAttribute('aria-label', state.label + ' whale state on a ' + themeName + ' backdrop');
+        var copy = document.createElement('div');
+        copy.className = 'cell-copy';
+        var name = document.createElement('span');
+        name.className = 'cell-name';
+        name.textContent = state.label;
+        var note = document.createElement('span');
+        note.className = 'cell-note';
+        note.textContent = state.note;
+        copy.appendChild(name);
+        copy.appendChild(note);
+        cell.appendChild(whale);
+        cell.appendChild(copy);
+        grid.appendChild(cell);
+      });
+    }
+    buildSheet('light');
+    buildSheet('dark');
+
+    document.querySelectorAll('.sheet').forEach(function (sheet) {
+      sheet.classList.toggle('is-active', sheet.dataset.theme === theme);
+    });
+    if (view === 'sheet') {
+      sheetsTitle.textContent = theme === 'dark' ? 'Nine moods on dark.' : 'Nine moods on light.';
+    }
+
+    /* ---------- hero state controls ---------- */
+    var selectedState = initialState;
+    var streamInterval = 0;
+    var streamStop = 0;
+    var stateButtons = {};
+
+    function paintSelected(id) {
+      Object.keys(stateButtons).forEach(function (key) {
+        stateButtons[key].setAttribute('aria-pressed', key === id ? 'true' : 'false');
+      });
+    }
+
+    function updateReadout(state, transient, baseState) {
+      var info = byId[state] || byId.idle;
+      readoutName.textContent = info.label;
+      if (transient) {
+        var baseInfo = byId[baseState] || byId.idle;
+        readoutBadge.textContent = 'poke() → ' + baseInfo.label;
+        readoutDesc.textContent = 'A quick squish, ground ripple and two droplets, then the spring settles back to ' + baseInfo.label + '.';
+      } else {
+        readoutBadge.textContent = 'setState("' + state + '")';
+        readoutDesc.textContent = info.readout;
+      }
+    }
+
+    function updateStreamButton() {
+      var running = !!streamInterval;
+      streamBtn.setAttribute('aria-pressed', running ? 'true' : 'false');
+      streamBtn.textContent = running ? 'Stop stream' : 'Stream reply';
+    }
+
+    function stopStream() {
+      if (streamInterval) { window.clearInterval(streamInterval); streamInterval = 0; }
+      if (streamStop) { window.clearTimeout(streamStop); streamStop = 0; }
+      updateStreamButton();
+    }
+
+    function selectState(id, options) {
+      if (!byId[id]) return;
+      var opts = options || {};
+      if (!opts.keepStream) stopStream();
+      selectedState = id;
+      paintSelected(id);
+      hero.setState(id);
+      updateReadout(id, false);
+    }
+
+    STATES.forEach(function (state) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'state-btn';
+      button.dataset.state = state.id;
+      button.setAttribute('aria-pressed', 'false');
+      button.title = state.readout;
+      var label = document.createElement('span');
+      label.className = 'state-label';
+      label.textContent = state.label;
+      var note = document.createElement('span');
+      note.className = 'state-note';
+      note.textContent = state.note;
+      button.appendChild(label);
+      button.appendChild(note);
+      button.addEventListener('click', function () { selectState(state.id); });
+      stateGrid.appendChild(button);
+      stateButtons[state.id] = button;
+    });
+
+    function startStream() {
+      stopStream();
+      selectState('replying', { keepStream: true });
+      streamBtn.setAttribute('aria-pressed', 'true');
+      streamBtn.textContent = 'Stop stream';
+      streamInterval = window.setInterval(function () {
+        hero.pulse(0.75 + Math.random() * 0.45);
+      }, 175);
+      streamStop = window.setTimeout(function () { stopStream(); }, 3200);
+      updateStreamButton();
+    }
+
+    streamBtn.addEventListener('click', function () {
+      if (streamInterval) stopStream();
+      else startStream();
+    });
+
+    pulseBtn.addEventListener('click', function () { hero.pulse(1); });
+    pokeBtn.addEventListener('click', function () { hero.poke(); });
+
+    hero.addEventListener('dd-whale-state', function (event) {
+      var detail = event.detail || {};
+      if (detail.transient) {
+        updateReadout(detail.state || 'poked', true, detail.baseState || 'idle');
+        return;
+      }
+      var next = byId[detail.state] ? detail.state : 'idle';
+      selectedState = next;
+      paintSelected(next);
+      updateReadout(next, false);
+      if (next !== 'replying') stopStream();
+    });
+
+    /* ---------- hero backdrop ---------- */
+    function setStageTheme(nextTheme) {
+      stage.dataset.theme = nextTheme === 'dark' ? 'dark' : 'light';
+      document.querySelectorAll('.theme-btn').forEach(function (button) {
+        button.setAttribute('aria-pressed', button.dataset.theme === stage.dataset.theme ? 'true' : 'false');
+      });
+    }
+    setStageTheme(theme);
+    document.querySelectorAll('.theme-btn').forEach(function (button) {
+      button.addEventListener('click', function () { setStageTheme(button.dataset.theme); });
+    });
+
+    /* ---------- gaze + click-to-poke ---------- */
+    function updateGaze(event) {
+      var rect = stage.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      var nx = (event.clientX - (rect.left + rect.width / 2)) / (rect.width * 0.5);
+      var ny = (event.clientY - (rect.top + rect.height / 2)) / (rect.height * 0.5);
+      hero.setGaze(nx * 1.3, ny * 1.3);
+    }
+    stage.addEventListener('pointermove', updateGaze);
+    stage.addEventListener('pointerleave', function () { hero.setGaze(0, 0); });
+
+    /* ---------- reduced-motion control ---------- */
+    function syncMotionUI() {
+      var systemReduced = !!(motionQuery && motionQuery.matches);
+      var forced = hero.getAttribute('motion') === 'reduced';
+      var effective = systemReduced || forced;
+      reduceToggle.checked = effective;
+      reduceToggle.disabled = systemReduced;
+      motionToggle.classList.toggle('is-disabled', systemReduced);
+      motionSub.textContent = systemReduced
+        ? 'Following your system preference.'
+        : 'Stops float, particles and spring; states still change.';
+    }
+
+    if (still) hero.setAttribute('motion', 'reduced');
+    else hero.removeAttribute('motion');
+    syncMotionUI();
+
+    reduceToggle.addEventListener('change', function () {
+      if (motionQuery && motionQuery.matches) {
+        reduceToggle.checked = true;
+        return;
+      }
+      if (reduceToggle.checked) hero.setAttribute('motion', 'reduced');
+      else hero.removeAttribute('motion');
+      syncMotionUI();
+    });
+    if (motionQuery) {
+      if (typeof motionQuery.addEventListener === 'function') motionQuery.addEventListener('change', syncMotionUI);
+      else if (typeof motionQuery.addListener === 'function') motionQuery.addListener(syncMotionUI);
+    }
+
+    /* ---------- initial state + URL param handling ---------- */
+    paintSelected(initialState);
+    if (stateParamValid && initialState !== 'idle') {
+      selectState(initialState, { keepStream: true });
+    } else {
+      updateReadout('idle', false);
+    }
+
+    window.scrollTo(0, 0);
+  }
+
+  function boot() {
+    if (!window.customElements) {
+      window.__whaleBootError('This browser does not support custom elements, so the <dd-whale> preview cannot run.');
+      return;
+    }
+    customElements.whenDefined('dd-whale').then(function () {
+      try {
+        initPreview();
+      } catch (error) {
+        console.error(error);
+        window.__whaleBootError('The preview failed to start: ' + (error && error.message ? error.message : String(error)));
+      }
+    });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
+</script>
+</body>
+</html>
