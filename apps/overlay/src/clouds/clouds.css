@@ -38,6 +38,15 @@
   flex-direction: column;
   align-items: stretch;
   gap: 3px;
+  transition:
+    opacity 760ms var(--dd-ease-out),
+    transform 760ms var(--dd-ease-out);
+}
+
+/* Old exchanges dissolve as one piece; a new turn cancels this before render. */
+.cloud-root.is-dismissing .turn {
+  opacity: 0;
+  transform: translateY(-7px) scale(0.985);
 }
 
 .turn.is-older {
@@ -436,6 +445,11 @@
   gap: 4px;
   transform: translateX(-50%);
   pointer-events: none;
+  transition: opacity 600ms var(--dd-ease-out);
+}
+
+.cloud-root.is-dismissing .thought-trail {
+  opacity: 0;
 }
 
 .thought {

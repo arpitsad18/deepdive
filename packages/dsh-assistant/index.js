@@ -206,6 +206,7 @@ export function apply(ctx, config = {}) {
     lastPointer: undefined,
     pendingCaptures: new Map(),
     captureQueue: Promise.resolve(),
+    workspace: undefined,
   }
 
   function writeEvent(client, event) {
@@ -227,20 +228,52 @@ export function apply(ctx, config = {}) {
     } catch (error) {
       console.error(`${LOG} could not read the default model selection:`, error)
     }
-    if (current !== null && typeof current === 'object' && typeof current.provider === 'string' && typeof current.model === 'string') {
-      if (config.provider || config.model) {
-        const selection = {
-          provider: config.provider || current.provider,
-          model: config.model || current.model,
-        }
-        if (selection.provider === current.provider && selection.model === current.model && current.reasoningEffort !== undefined) {
-          selection.reasoningEffort = current.reasoningEffort
-        }
-        return selection
-      }
-      return { ...current }
+    const provider = config.provider
+      || (current !== null && typeof current === 'object' && typeof current.provider === 'string' && current.provider !== '' ? current.provider : undefined)
+      || DEFAULT_PROVIDER
+    const model = config.model
+      || (current !== null && typeof current === 'object' && typeof current.model === 'string' && current.model !== '' ? current.model : undefined)
+      || DEFAULT_MODEL
+    // The desktop companion answers quickly; it does not inherit the profile's
+    // reasoning effort (the current profile default is "max"). DeepSeek's
+    // account route accepts "off", "low", "high", and "max".
+    const reasoningEffort = typeof config.reasoningEffort === 'string' && config.reasoningEffort !== ''
+      ? config.reasoningEffort
+      : 'off'
+    return { provider, model, reasoningEffort }
+  }
+
+  /** Make sure a resumed or freshly created agent uses this bridge's route. */
+  function applySelection(agent) {
+    if (agent === undefined || agent === null) return
+    try {
+      const selection = readSelection()
+      if (agent.model !== undefined && typeof agent.model.select === 'function') agent.model.select(selection)
+    } catch (error) {
+      console.error(`${LOG} could not apply the assistant model route:`, error)
     }
-    return { provider: config.provider || DEFAULT_PROVIDER, model: config.model || DEFAULT_MODEL }
+  }
+
+  /**
+   * Make this Assistant session visible in the Harness sidebar. Sessions are
+   * grouped under workspace records; a session created outside the Web UI is
+   * invisible there until a workspace owns its canonical cwd and the session
+   * id is attached. Create/reuse a dedicated "DeepDive" workspace and attach
+   * only this bridge's persistent session (the UI creates the others).
+   */
+  async function attachHarnessWorkspace(agent) {
+    const registry = ctx.get('workspaceRegistry')
+    if (registry === undefined || typeof registry.create !== 'function') return
+    try {
+      const workspace = await registry.create(ensureWorkspace(), 'DeepDive')
+      // The workspace attaches by reading the persisted header; make sure a
+      // freshly created session's header has reached the session store first.
+      try { await ctx.get('sessions')?.flush?.(agent?.session) } catch { /* persistence is best-effort here */ }
+      await workspace.attachSession(bridge.sessionId)
+      bridge.workspace = workspace
+    } catch (error) {
+      console.error(`${LOG} could not attach the assistant session to a Harness workspace:`, error)
+    }
   }
 
   function installPersona(agentCtx) {
@@ -678,6 +711,8 @@ export function apply(ctx, config = {}) {
       if (live !== undefined) {
         bridge.agent = live
         try { ctx.get('approval')?.setPolicy?.(live, 'never') } catch { /* optional */ }
+        applySelection(live)
+        await attachHarnessWorkspace(live)
         return live
       }
 
@@ -696,6 +731,8 @@ export function apply(ctx, config = {}) {
           const becameLive = typeof agents.get === 'function' ? agents.get(bridge.sessionId) : undefined
           if (becameLive !== undefined) {
             bridge.agent = becameLive
+            applySelection(becameLive)
+            await attachHarnessWorkspace(becameLive)
             return becameLive
           }
           console.error(`${LOG} could not resume or create the assistant session:`, resumeError, createError)
@@ -711,6 +748,8 @@ export function apply(ctx, config = {}) {
       bridge.handle = handle
       bridge.agent = handle.agent
       try { ctx.get('approval')?.setPolicy?.(handle.agent, 'never') } catch { /* optional */ }
+      applySelection(handle.agent)
+      await attachHarnessWorkspace(handle.agent)
       return handle.agent
     })()
     try {

@@ -5,6 +5,8 @@ This bundle runs a small authenticated loopback bridge inside the active DeepSee
 ## What it does
 
 - Creates one persistent Assistant agent session under the `deepdive` preset and resumes it across Harness restarts. The preset scopes real `web_search`, `web_fetch`, bash/file/search and helper-agent tools to this assistant; plan mode, ask-user and presentation tools are omitted so nothing stalls without a UI.
+- Runs the bridge's Assistant with **reasoning disabled** (`reasoningEffort: "off"`), independent of the profile's default reasoning effort, so the desktop companion replies quickly. An optional bundle `reasoningEffort` config can override this. Other Harness sessions keep their own reasoning settings.
+- Registers the Assistant session in Harness's **DeepDive** workspace (`~/.local/share/deepdive/workspace`) via the workspace registry, attaching the current session id so the conversation and its generated title appear in the Harness session sidebar. New sessions attach the same way; old scratch sessions are not backfilled.
 - Adds `look_at_screen`, which hides the overlay for a clean compositor capture, returns the screenshot and its pixel dimensions, and includes an optional pointer-rest hint for "what's this?".
 - Adds `annotate_screen`, which validates temporary circles, boxes, underlines, arrows, labels and numbered steps and broadcasts them to the overlay's ink layer. A fresh `look_at_screen` from the same user turn is required first.
 - Streams the model's text deltas and attempt boundaries, plus normalized `activity` events (thinking, analysis, tool, web_search, fetch, team, idle) derived from real reasoning blocks, tool calls/results and helper-agent lifecycle.
@@ -24,6 +26,8 @@ The bridge starts automatically when the bundle is enabled and the Harness profi
 ## Notes and limits
 
 - The overlay and the Harness profile must run as the same desktop user.
+- Overlay cloud replies are transient: they are kept in memory only, fade after about 30 seconds, and are not restored after an overlay restart. The durable conversation is the Harness session in the DeepDive workspace. If the sidebar was already open when the workspace was created, refresh Harness or switch workspaces once.
+- The bridge keeps one persistent Assistant session at a time; there is no overlay session picker. To start a new session, stop Harness and delete `~/.config/deepdive/session.json`; the old session remains in the workspace history and the new one attaches automatically.
 - The assistant's approval policy for this agent is `never`, so ordinary tool calls do not stall without a UI to answer them. This assistant has real web, file, shell, helper and screen-tool access; it is not a sandbox.
 - Screen inspection is on demand and read-only; there are no pointer/keyboard control tools, no continuous screen stream, no voice, no long-term memory layer and no Skydive-style handover.
 - The pointer-rest hint works over X11/XWayland targets; the X11 cursor position can be stale over native Wayland surfaces.

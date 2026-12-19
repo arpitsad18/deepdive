@@ -1,4 +1,4 @@
-# Verification notes — v0.2 personal assistant with screen guidance
+# Verification notes — v0.2.1 personal assistant, screen guidance, visible sessions
 
 Verified on 2026-12-19 on the target desktop:
 
@@ -7,12 +7,39 @@ Verified on 2026-12-19 on the target desktop:
 | OS / session | Linux (Ubuntu), GNOME 50.1, Wayland session with XWayland |
 | Display | 1920×1080, scale factor 1.0; single display |
 | DeepSeek Harness | Desktop `0.2.2-rc.2`, active `desktop` profile |
-| Assistant route | `deepseek-account` / `deepseek-flash`, reasoning effort max from the profile |
+| Assistant route | `deepseek-account` / `deepseek-flash`; **reasoning effort `off`**, overriding the profile default `max` |
 | Overlay | Electron 45.8.2 on `--ozone-platform=x11` with `--no-sandbox --disable-gpu`; XWayland |
-| Assistant preset | `deepdive` (bundle `@local/deepdive-assistant` 0.2.0) |
+| Assistant preset | `deepdive` (bundle `@local/deepdive-assistant` 0.2.1) |
 | Capture helper | PyGObject/Gio + `org.gnome.Shell.Screencast` + ffmpeg/ffprobe; 1920×1080 PNG |
 
 QA used kernel-level virtual pointer/keyboard injection (`tools/qa-input.py`) because `xdotool` pointer motion does not reliably reach XWayland windows on this GNOME Wayland session. The worker signals described at the end are QA-only.
+
+## 0. v0.2.1 checks — reasoning off, visible sessions, fading replies
+
+### Reasoning off
+
+- To avoid altering the user's real conversation while checking the route, the bridge was pointed at an isolated test session. Prompt: "Reply with one short sentence: what is 17 + 25?"
+- Session log: the `request/header` config was `{ provider: "deepseek-account", model: "deepseek-flash", reasoningEffort: "off", maxTokens: 256000 }`. The `assistant/message` content blocks were `['text']` only — no `reasoning` block. Reply: "17 + 25 is 42." First token arrived in 992 ms, total 1047 ms; earlier reasoning-on runs of this assistant typically took 3–4 s to first token.
+- The user's real session was then restored and the bridge reloaded. Its log gained `model/selection { provider, model, reasoningEffort: "off" }`. No test message was sent into the user's session for this check; its history was not reset.
+- Code path: `readSelection()` no longer copies the profile's `reasoningEffort`; it returns `off` (optional bundle config `reasoningEffort` can override). `applySelection()` calls `agent.model.select(selection)` after create/resume, and the selection is also passed in `agentOptions`.
+
+### Sessions visible in Harness
+
+- Before: the user's real Assistant session existed in `~/.dsh/sessions/...` with generated titles, but had no workspace record. `~/.dsh/storages/workspace.json` listed only the default workspace, Assistant, and MEDORA.
+- After reloading with the new bridge code, the Harness workspace registry listed a new workspace `'DeepDive'` at `/home/arpit/.local/share/deepdive/workspace` with the current Assistant session attached. The workspace create/attach calls used the same `workspaceRegistry` service the Web UI uses.
+- Only that current session is attached; the earlier QA scratch sessions (including the temporary reasoning test session) were intentionally left unattached and are not shown in the DeepDive workspace. The old pre-preset session is likewise not attached.
+- The actual sidebar was not visually clicked through in this check; the registry state the sidebar reads is the evidence. If the Harness sidebar was already open, a refresh or workspace switch may be needed to show the new DeepDive entry.
+
+### Fading cloud replies
+
+- On the isolated test session, a reply (first token 992 ms) created a cloud window: `xwininfo` reported `DeepDive Clouds` at height 137, `IsViewable`. After the reading window elapsed, the same window reported `IsUnMapped`. The 30 s expiry starts after completion and is cancelled by user messages, tokens/activity or a new turn.
+- The cloud renderer no longer reads or writes localStorage. A stale overlay cache is ignored; restarting the overlay starts with no clouds. The history is the Harness session under the DeepDive workspace.
+- The fade uses an `is-dismissing` root class (opacity + slight translate/scale over ~0.8 s) followed by clearing the conversation; under reduced motion the removal is immediate. A mid-fade screenshot was not captured; the before/after window state and the timer logic were verified.
+- The temporary reasoning test session and its test turn were not added to the DeepDive workspace; the user's real session was left intact.
+
+### Session continuity during testing
+
+- The user's real session was never reset. Its last turn before these changes ended as `aborted / disposed` when the bridge was reloaded for the reasoning/session experiments; its history up to that point remains in the session log, and the next message can continue normally. This is a test-process side effect and the user should be told at handoff.
 
 ## 1. Bridge, preset and real tools
 
@@ -23,7 +50,7 @@ QA used kernel-level virtual pointer/keyboard injection (`tools/qa-input.py`) be
 - `web_fetch` test: `https://example.com` → "The page's main heading reads 'Example Domain'."; QA marks showed `fetch`/`web_fetch`.
 - `subagent` test: "Use the subagent tool to ask one helper to compute 11 + 31…" → "The helper says 11 + 31 = 42."; QA marks showed `team` transitions from both the subagent tool and helper lifecycle events. The session log's tool call/result shapes (`name`, `callId`, `message.toolCallId`) were confirmed.
 
-The session header for the fresh session includes `"agentPreset":"deepdive"`. The bridge stores it in `~/.config/deepdive/session.json`; a session without this preset is replaced by a fresh id (old context remains in Harness history). On this upgrade the assistant context started fresh under the preset.
+The session header for the fresh session includes `"agentPreset":"deepdive"`. The bridge stores it in `~/.config/deepdive/session.json`; a session without this preset is replaced by a fresh id (old context remains in Harness history). The pre-preset upgrade started a fresh context; the v0.2.1 change preserved the then-current user session and only added the workspace attachment and reasoning-off selection.
 
 ## 2. Screen capture
 
@@ -59,7 +86,7 @@ Other ink observations:
 
 Real QA log extracts (pet/cloud marks):
 
-- **Thinking / analysis / tool:** a look request produced `activity thinking` at turn start, `analysis` during reasoning, `tool` with `tool: "look_at_screen"`, then `analysis` after the tool result, and `idle` at the end. The same pattern appeared for annotate and web requests.
+- **Thinking / analysis / tool:** a look request produced `activity thinking` at turn start, `analysis` during reasoning, `tool` with `tool: "look_at_screen"`, then `analysis` after the tool result, and `idle` at the end. The same pattern appeared for annotate and web requests. The reasoning-driven `analysis` marks above were captured while reasoning was enabled; after the v0.2.1 switch to `reasoningEffort: "off"` the reasoning stream is gone, while post-tool `analysis` still fires for tool results.
 - **Web search:** `{"kind":"web_search","tool":"web_search"}` during the web_search test.
 - **Fetch:** `{"kind":"fetch","tool":"web_fetch"}` during the web_fetch test.
 - **Team:** `{"kind":"team"}` was emitted when the subagent tool ran and when helper lifecycle events fired; `wait_agent` also counts as team. The helper prompt produced repeated team/analysis transitions consistent with spawning, waiting and finishing a helper.
@@ -75,8 +102,8 @@ Visual checks:
 ## 5. Overlay / input regression checks
 
 - Hover → focus → type → Enter was exercised in the final real-input runs. QA marks showed `hover true`, `focusPet requested`, `input-focus true`, `focusPrompt active:true`; after the assistant's `look_at_screen`, `capture hide` / `capture show` and then hover/input focus were restored in the log. After capture, the input cloud may fold because the window loses focus; moving the pointer back wakes it.
-- The previous v0 checks remain valid: fly-by hover does not grab focus because focus requires a real pointer move plus dwell; Escape folds the input and releases the window's keyboard focus; clicking the whale pokes it; the cloud window is click-through; a new session clears old cloud history.
-- Cloud history is local; at the end of this work the visible overlay history was cleared and a fresh demo (`Circle the three gold stars…`, then the step-by-step export prompt) was run. The two-turn cloud cache then showed those turns.
+- The previous v0 checks remain valid: fly-by hover does not grab focus because focus requires a real pointer move plus dwell; Escape folds the input and releases the window's keyboard focus; clicking the whale pokes it; the cloud window is click-through; a new session clears the in-memory clouds.
+- Cloud history is now in-memory and ephemeral. Earlier in v0.2 a fresh demo (`Circle the three gold stars…`, then the step-by-step export prompt) was shown and then persisted in the cloud cache; that persistence was removed in v0.2.1. The durable copy of the conversation is the Harness session in the DeepDive workspace.
 
 ## 6. Known gaps / not verified here
 
@@ -85,6 +112,9 @@ Visual checks:
 - Click-through under ink was not exercised with a real click on an underlying control; it follows from `setIgnoreMouseEvents(true)` on both cloud and ink windows.
 - The custom preset has no compaction/context-management group. Long conversations with repeated screenshots may need a fresh session. No automated tests beyond syntax checks; bridge/QA checks are manual.
 - No input control (mouse/keyboard injection), no continuous Skydive-style handover, no voice, no long-term memory store.
+- Harness sidebar visibility was verified through the workspace registry (`workspace.json` / `workspaceRegistry`), not by clicking through the running client. A refresh or workspace switch may be needed for an already-open sidebar to show the new DeepDive workspace. Only the current bridge session is attached; old DeepDive QA sessions are not.
+- Creating a fresh session and its workspace attachment was not exercised end-to-end in this round (the existing user session and the isolated reasoning test session covered resume/attach and request paths respectively). The create path calls the same `attachHarnessWorkspace` after `agents.create` and flushes the header first.
+- The user's previous in-flight DeepDive turn ended `aborted / disposed` while the bridge was being reloaded; no final reply was saved for that turn. The rest of the user's session is intact. This is a test-process side effect, not a product behavior.
 - The work bubble transition "hide on token, re-show on later activity" is implemented and logged; no standalone snapshot was taken of the exact token-boundary frame.
 - Markdown softening is display-only and deliberately simple (paired `**`/`__`, inline backticks, `[label](http…)`). Unpaired markers may show during streaming or in unusual prose.
 - GNOME 50 shows an "app is ready" system notification when the overlay is launched from a terminal without an activation token; it is a GNOME/Electron quirk, not generated by DeepDive, and was dismissed before the final demo captures.

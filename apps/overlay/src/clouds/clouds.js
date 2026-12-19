@@ -1,10 +1,12 @@
 /**
  * Reply clouds renderer.
  *
- * Keeps a small, serialisable turn log (last few turns) in localStorage and
- * renders the newest two groups as cloud boxes. The main process owns the SSE
- * connection and relays bridge events and accepted user messages; this page
- * only decides how the conversation should look.
+ * Holds the current exchange in memory only and renders the newest two turns
+ * as cloud boxes. Completed turns fade away after a short reading window so
+ * the desktop never stays covered by stale replies; the durable conversation
+ * lives in the DeepSeek Harness session (shown under the DeepDive workspace).
+ * The main process owns the SSE connection and relays bridge events and
+ * accepted user messages; this page only decides how the conversation looks.
  *
  * The cloud window is click-through, so nothing here needs pointer handlers.
  * All model text is written with textContent; no reply HTML is ever parsed.
@@ -18,10 +20,12 @@ const content = document.getElementById('content')
 const thread = document.getElementById('thread')
 const activityDock = document.getElementById('activityDock')
 
-const STORAGE_KEY = 'deepdive.thread.v1'
-const MAX_HISTORY_TURNS = 16
 const MAX_VISIBLE_TURNS = 2
-const THINKING_FALLBACK = 'That reply was interrupted.'
+/** How long a finished exchange stays readable before it starts to dissolve. */
+const CLOUD_TTL_MS = 30_000
+/** Duration of the dissolve animation; the window hides right after. */
+const CLOUD_FADE_MS = 900
+const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? { matches: false }
 
 /**
  * One small animated scene per kind of work. All geometry is local SVG; the
@@ -53,9 +57,10 @@ const activity = { kind: null, tool: null, count: null }
 /** @type {Map<string, any>} */
 const turnsById = new Map()
 
-let saveTimer
 let measureQueued = false
-let saveQueued = false
+let cloudExpiryTimer
+let cloudFadeTimer
+let cloudTimerToken = 0
 
 function makeAssistant() {
   return {
@@ -103,11 +108,15 @@ function softenMarkdown(text) {
     .replace(/`([^`\n]+)`/g, '$1')
 }
 
-function trimHistory() {
-  while (state.turns.length > MAX_HISTORY_TURNS) {
-    const removed = state.turns.shift()
-    if (removed !== undefined) turnsById.delete(removed.id)
-  }
+function visibleTurns() {
+  return state.turns
+    .filter((turn) => turn.user !== null || turn.assistant !== null)
+    .slice(-MAX_VISIBLE_TURNS)
+}
+
+function hasActiveTurn() {
+  return state.turns.some((turn) => turn.assistant !== null
+    && (turn.assistant.status === 'thinking' || turn.assistant.status === 'streaming'))
 }
 
 function clearConversation() {
@@ -115,83 +124,44 @@ function clearConversation() {
   turnsById.clear()
 }
 
-function serialise() {
-  return {
-    sessionId: state.sessionId,
-    turns: state.turns.slice(-MAX_HISTORY_TURNS).map((turn) => ({
-      id: turn.id,
-      user: turn.user,
-      assistant: turn.assistant === null ? null : {
-        status: turn.assistant.status,
-        text: assistantText(turn.assistant),
-        error: turn.assistant.error ?? null,
-        cancelled: Boolean(turn.assistant.cancelled),
-      },
-    })),
+function cancelCloudExpiry() {
+  if (cloudExpiryTimer !== undefined) {
+    clearTimeout(cloudExpiryTimer)
+    cloudExpiryTimer = undefined
   }
+  if (cloudFadeTimer !== undefined) {
+    clearTimeout(cloudFadeTimer)
+    cloudFadeTimer = undefined
+  }
+  cloudTimerToken += 1
+  root.classList.remove('is-dismissing')
 }
 
-function saveNow() {
-  saveQueued = false
-  clearTimeout(saveTimer)
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(serialise()))
-  } catch {
-    // A full or unavailable localStorage should never stop the conversation.
-  }
-}
+/**
+ * Start the reading window after a turn settles. Any newer assistant activity
+ * or user message cancels it; the overlay is never emptied while an answer is
+ * being produced or read mid-stream.
+ */
+function scheduleCloudExpiry() {
+  cancelCloudExpiry()
+  if (activity.kind !== null) return
+  if (hasActiveTurn()) return
+  if (visibleTurns().length === 0) return
 
-function persist() {
-  if (saveQueued) return
-  saveQueued = true
-  clearTimeout(saveTimer)
-  saveTimer = setTimeout(saveNow, 180)
-}
-
-function loadStoredHistory() {
-  let saved
-  try {
-    saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')
-  } catch {
-    return
-  }
-  if (saved === null || typeof saved !== 'object') return
-  state.sessionId = typeof saved.sessionId === 'string' ? saved.sessionId : null
-  if (!Array.isArray(saved.turns)) return
-
-  for (const raw of saved.turns.slice(-MAX_HISTORY_TURNS)) {
-    if (raw === null || typeof raw !== 'object' || typeof raw.id !== 'string' || raw.id === '') continue
-    const turn = ensureTurn(raw.id)
-    if (raw.user !== null && typeof raw.user === 'object' && typeof raw.user.text === 'string') {
-      turn.user = { text: raw.user.text, ts: Number(raw.user.ts) || 0 }
-    }
-    if (raw.assistant !== null && typeof raw.assistant === 'object') {
-      let status = ['done', 'error', 'cancelled', 'thinking', 'streaming'].includes(raw.assistant.status)
-        ? raw.assistant.status
-        : 'done'
-      let text = typeof raw.assistant.text === 'string' ? raw.assistant.text : ''
-      let error = typeof raw.assistant.error === 'string' ? raw.assistant.error : null
-      if (status === 'thinking' || status === 'streaming') {
-        if (text.trim() !== '') status = 'done'
-        else {
-          status = 'error'
-          error = THINKING_FALLBACK
-        }
-      }
-      if (status === 'done' && text.trim() === '') {
-        status = 'error'
-        error = error || 'No reply was returned.'
-      }
-      turn.assistant = {
-        status,
-        text,
-        error,
-        cancelled: status === 'cancelled',
-        attempts: new Map(),
-      }
-    }
-  }
-  trimHistory()
+  const token = ++cloudTimerToken
+  cloudExpiryTimer = setTimeout(() => {
+    if (token !== cloudTimerToken) return
+    cloudExpiryTimer = undefined
+    root.classList.add('is-dismissing')
+    cloudFadeTimer = setTimeout(() => {
+      if (token !== cloudTimerToken) return
+      cloudFadeTimer = undefined
+      clearConversation()
+      clearActivity()
+      root.classList.remove('is-dismissing')
+      render()
+    }, reducedMotion.matches ? 0 : CLOUD_FADE_MS)
+  }, CLOUD_TTL_MS)
 }
 
 function buildThinkingDots() {
@@ -283,9 +253,11 @@ function clearActivity() {
 }
 
 function showActivity(event) {
+  cancelCloudExpiry()
   const kind = typeof event.kind === 'string' ? event.kind : ''
   if (kind === 'idle' || kind === '') {
     clearActivity()
+    scheduleCloudExpiry()
     return
   }
   const scene = SCENES[kind]
@@ -391,12 +363,12 @@ function handleHello(event) {
   if (state.sessionId !== null && state.sessionId !== nextSession) {
     // A fresh DSH session started under a new identity. Old bubbles belong to
     // the previous session and should not be presented as current memory.
+    cancelCloudExpiry()
     clearConversation()
     clearActivity()
   }
   state.sessionId = nextSession
   render()
-  persist()
 }
 
 function handleBridgeEvent(event) {
@@ -416,6 +388,7 @@ function handleBridgeEvent(event) {
   switch (event.type) {
     case 'assistant_begin': {
       if (turnId === null) return
+      cancelCloudExpiry()
       const turn = ensureTurn(turnId)
       const assistant = ensureAssistant(turn)
       if (assistantText(assistant) === '') {
@@ -424,11 +397,11 @@ function handleBridgeEvent(event) {
         assistant.cancelled = false
       }
       render()
-      persist()
       return
     }
     case 'attempt_start': {
       if (turnId === null || typeof event.attemptId !== 'string') return
+      cancelCloudExpiry()
       const turn = ensureTurn(turnId)
       const assistant = ensureAssistant(turn)
       if (!assistant.attempts.has(event.attemptId)) assistant.attempts.set(event.attemptId, '')
@@ -439,6 +412,7 @@ function handleBridgeEvent(event) {
       if (turnId === null || typeof event.attemptId !== 'string' || typeof event.text !== 'string') return
       // Once words are arriving, the reply cloud is the show. A later tool or
       // analysis step sends a fresh activity event and the work bubble returns.
+      cancelCloudExpiry()
       clearActivity()
       const turn = ensureTurn(turnId)
       const assistant = ensureAssistant(turn)
@@ -448,7 +422,6 @@ function handleBridgeEvent(event) {
       assistant.error = null
       assistant.cancelled = false
       render()
-      persist()
       return
     }
     case 'attempt_end': {
@@ -466,17 +439,19 @@ function handleBridgeEvent(event) {
     }
     case 'assistant_error': {
       if (turnId === null) return
+      cancelCloudExpiry()
       clearActivity()
       const turn = ensureTurn(turnId)
       const assistant = ensureAssistant(turn)
       assistant.error = describeError(event.message ?? event.error)
       assistant.status = 'error'
       render()
-      persist()
+      scheduleCloudExpiry()
       return
     }
     case 'assistant_done': {
       if (turnId === null) return
+      cancelCloudExpiry()
       clearActivity()
       const turn = ensureTurn(turnId)
       const assistant = ensureAssistant(turn)
@@ -500,7 +475,7 @@ function handleBridgeEvent(event) {
         assistant.cancelled = false
       }
       render()
-      saveNow()
+      scheduleCloudExpiry()
       return
     }
     default:
@@ -510,6 +485,7 @@ function handleBridgeEvent(event) {
 
 function handleUserMessage(message) {
   if (message === null || typeof message !== 'object' || typeof message.id !== 'string') return
+  cancelCloudExpiry()
   const turn = ensureTurn(message.id)
   turn.user = {
     text: typeof message.text === 'string' ? message.text : '',
@@ -524,10 +500,11 @@ function handleUserMessage(message) {
     assistant.cancelled = false
   }
   render()
-  persist()
+  scheduleCloudExpiry()
 }
 
 function markInterrupted() {
+  cancelCloudExpiry()
   clearActivity()
   let changed = false
   for (const turn of state.turns) {
@@ -539,14 +516,11 @@ function markInterrupted() {
     assistant.error = 'The connection to DeepSeek Harness dropped before the reply finished.'
     changed = true
   }
-  if (changed) {
-    render()
-    saveNow()
-  }
+  if (changed) render()
+  scheduleCloudExpiry()
 }
 
 function boot() {
-  loadStoredHistory()
   render()
 
   api.onBridgeUser(handleUserMessage)
@@ -561,8 +535,6 @@ function boot() {
   if (document.fonts !== undefined && typeof document.fonts.ready?.then === 'function') {
     document.fonts.ready.then(scheduleMeasure).catch(() => {})
   }
-  // Flush any pending partial history before the window closes.
-  window.addEventListener('pagehide', saveNow)
 }
 
 boot()

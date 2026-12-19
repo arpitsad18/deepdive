@@ -1,4 +1,4 @@
-# Architecture (v0.2 — personal assistant with screen guidance)
+# Architecture (v0.2.1 — personal assistant, screen guidance, visible sessions)
 
 DeepDive is three cooperating pieces on one machine: a Host bundle inside DeepSeek Harness, and an Electron overlay with three windows.
 
@@ -12,7 +12,8 @@ DeepDive is three cooperating pieces on one machine: a Host bundle inside DeepSe
 │    + DeepDive's scoped look_at_screen / annotate_screen                               │
 │                                                                                       │
 │  persistent Assistant session (deepseek-flash via the active DSH account)             │
-│    + companion persona "deepdive:companion"                                          │
+│    + reasoning effort "off" for this agent; companion persona "deepdive:companion"    │
+│    + registered in Harness workspace "DeepDive" so it appears in the session list      │
 │    + durable session log and screenshot attachments owned by Harness                  │
 │                                                                                       │
 │  authenticated loopback bridge                                                        │
@@ -42,7 +43,7 @@ DeepDive is three cooperating pieces on one machine: a Host bundle inside DeepSe
 │    ├─ <dd-whale> + two helper whales     ├─ last 2 turns of conversation               │
 │    ├─ hover cloud input                  ├─ work bubble + animated scene                │
 │    ├─ focus/dwell choreography           ├─ thought trail, streaming caret, errors      │
-│    └─ activity → whale posture           └─ localStorage cache, 0600 userData           │
+│    └─ activity → whale posture           └─ in-memory only; fades 30 s after a reply     │
 │                                                                                       │
 │  ink window (full primary display, click-through, below pet/cloud, above apps)         │
 │    ├─ SVG white-halo + blue strokes; circles, boxes, underlines, arrows               │
@@ -63,7 +64,15 @@ DeepDive is three cooperating pieces on one machine: a Host bundle inside DeepSe
 
 The session header records `agentPreset: "deepdive"`. A new agent scope is not composed automatically from that header: in its `setup` callback the bridge calls `agentPresets.mount(agentCtx, 'deepdive')` before installing its persona section and the two screen tools. If the preset declaration is missing or fails to load, `setup` fails rather than creating a tool-less assistant.
 
-`session.json` now stores `{ sessionId, agentPreset }`. A session created before the preset existed (or under a different preset) cannot gain the preset tools in place, so the bridge writes a fresh session id and logs one migration line; the old session stays in Harness history. That is why this upgrade starts a fresh context.
+`session.json` stores `{ sessionId, agentPreset }`. A session created before the preset existed (or under a different preset) cannot gain the preset tools in place, so the bridge writes a fresh session id and logs one migration line; the old session stays in Harness history. That is why the pre-preset upgrade starts a fresh context; later updates keep the session.
+
+### Model selection: reasoning off
+
+The profile's default model currently carries `reasoningEffort: "max"`. The bridge does not inherit it: `readSelection()` builds `{ provider, model, reasoningEffort }` from the current default route and forces `reasoningEffort: "off"` (DeepSeek's account route accepts `off`, `low`, `high`, `max`). An optional `reasoningEffort` value in the bundle config can override this if desired. `ensureAgent()` passes the selection in `agentOptions` and additionally calls `agent.model.select(selection)` after create/resume, so a resumed session takes the bridge route too. This applies only to the bridge's Assistant agent; the user's other Harness sessions keep their own effort.
+
+### Sessions visible in Harness: the DeepDive workspace
+
+The Harness sidebar groups sessions by workspace. A session created by this plugin has a canonical cwd under `~/.local/share/deepdive/workspace`, but until now no workspace record owned that directory and the session id was never attached, so the conversation was invisible in Harness even though the session log existed. After the agent exists, `attachHarnessWorkspace(agent)` calls `workspaceRegistry.create(cwd, 'DeepDive')` (idempotent), flushes the session header if necessary, and calls `workspace.attachSession(bridge.sessionId)`. The workspace create/attach is the same service path the Web UI uses for its own workspaces and sessions. Only the bridge's current session is attached; old QA scratch sessions are not backfilled. On a fresh session id the flow runs again, so future sessions appear under the same workspace. Titles come from the normal Harness title service as the conversation gets its first messages.
 
 ### Tools
 
@@ -107,7 +116,7 @@ The ink layer is intentionally non-interactive; there is no eraser or click-to-d
 The bridge derives one activity at a time from the assistant's real execution:
 
 - `thinking` is the default from `assistant_begin` until something more specific happens.
-- `analysis` is active while a reasoning block is streaming (`block-start`/`reasoning-delta`/`block-end`), and after any `tool/result` while the model consumes it. It is the signal that the assistant is reading/thinking about returned information.
+- `analysis` is active while a reasoning block is streaming (`block-start`/`reasoning-delta`/`block-end`), if reasoning is enabled, and after any `tool/result` while the model consumes it. With the bridge's reasoning off, it is the post-tool reading signal; there is no reasoning stream. It marks the assistant processing returned information, not a hidden chain of thought.
 - `tool`, `web_search`, and `fetch` come from committed `session/event` `tool/call` events. Names `web_search` / `web_fetch` map to their specific scenes; every other tool is the generic gear scene. A tool stays active until its matching `tool/result` arrives.
 - `team` comes from active helper agents (`subagent/start` and `subagent/end` events scoped to this assistant's tree) and from team-classified tools (`subagent`, `subagent_fork`, `workflow`, `list_agents`, `wait_agent`, `send_message`, `team_*`). Team outranks other activities.
 - When the active tools end after a result, the state falls back to `analysis`; otherwise `thinking`. `assistant_done`/error sends `activity: idle`. The bridge broadcasts on every transition (it does not dedupe identical kinds) so the cloud can re-show a work bubble after a text segment.
@@ -121,10 +130,12 @@ The activity dock only represents what the bridge actually reported; it is not a
 
 ## Cloud replies
 
-- The renderer keeps a serialisable array of `{id, user, assistant}` turns keyed by the user-message id. Assistant text during an attempt is a `Map` of attempt ids so an abandoned attempt's streamed tokens are removed on `attempt_end`; `assistant_done` replaces attempts with the final committed text.
-- The newest two turns are rendered. Older turns stay in the local cache (up to 16) and return if newer ones disappear.
+- The renderer keeps an in-memory array of `{id, user, assistant}` turns keyed by the user-message id. It no longer writes or reads localStorage; an overlay restart starts with no clouds. The durable history is the DSH session now attached to the DeepDive workspace.
+- Assistant text during an attempt is a `Map` of attempt ids so an abandoned attempt's streamed tokens are removed on `attempt_end`; `assistant_done` replaces attempts with the final committed text. Raw text is kept in the session.
+- The newest two turns are rendered. Old hidden turns are not restored from disk; they only exist until the fade clears the in-memory exchange.
+- **Fading:** after `assistant_done`/error, when no turn is `thinking`/`streaming` and no work bubble is active, the renderer starts a 30 s timer (`CLOUD_TTL_MS`). New user messages, tokens, assistant activity or a new turn cancel and reset it. On expiry it adds `is-dismissing` to the root (turns and thought trail transition opacity/translation over ~0.8 s), waits `CLOUD_FADE_MS` (0 under reduced motion), then clears the conversation, removes the class, re-renders and lets the measured height hide the cloud window. If a new event arrives during the fade, the class is removed and the timer/token is invalidated so the exchange stays.
 - Height is measured from the `.content` wrapper (thread + work bubble) plus padding; a `ResizeObserver` on content and a rAF-throttled reporter keep churn low. Main clamps the height to the space above the pet and hides the window when the measured height is zero. Only when not hidden for a capture does main show it.
-- Model text is inserted with `textContent`; no model HTML is parsed. A display-only `softenMarkdown` strips paired `**`/`__`/backtick markers and converts `[label](http…)` to `label (http…)`; the raw text stays in the cache and session.
+- Model text is inserted with `textContent`; no model HTML is parsed. A display-only `softenMarkdown` strips paired `**`/`__`/backtick markers and converts `[label](http…)` to `label (http…)`; the raw text stays in the session.
 - All scene SVG strings and label copy are local constants; tool names are inserted with `textContent` and truncated for the sub-label.
 
 ## Pet renderer
@@ -157,10 +168,11 @@ Main also emits local Electron IPC: `bridge:status`, `bridge:user`, `cursor`, `c
 ## Local files and lifecycle
 
 - The bridge server starts inside a Cordis effect when the bundle loads and closes when it unloads. Cleanup removes the descriptor only if it still belongs to this launch, closes SSE clients, resolves capture waiters, removes subagent listeners, cancels any active turn, and disposes the agent handle it owns.
-- The preset is mounted during `setup`; if mounting fails the agent creation fails with a clear error rather than silently running without the promised tools. Reloading the bundle (Plugins → toggle off/on) starts a new agent epoch; sessions persist.
-- The overlay's `userData` cache is keyed by session id and cleared when a different session connects. `session.json` migration to a new preset therefore clears the visible clouds on the next overlay reconnect.
+- The preset is mounted during `setup`; if mounting fails the agent creation fails with a clear error rather than silently running without the promised tools. Reloading the bundle (Plugins → toggle off/on) starts a new agent epoch; sessions persist. When the bridge resumes or creates its session, it applies the reasoning-off model selection and ensures the session is attached to the DeepDive workspace.
+- The overlay's `userData` holds renderer/window state only; cloud history is in memory. A session-id change still clears the in-memory conversation and activity; `session.json` migration to a new preset therefore starts the overlay with no clouds, while the new session is attached to the workspace.
+- The Harness workspace record is stored in Harness's own `workspace.json` (`~/.dsh/storages/workspace.json`) and written through `workspaceRegistry`, not edited by the overlay. Deleting the workspace directory or `session.json` does not delete the workspace registration or old session logs.
 - The overlay claims the single-instance lock, opens three windows, and quits when any window closes (right-click whale → Quit). The ink window is hidden until needed. On exit, timers and windows are cleaned up.
 
 ## Known limits
 
-No screen input control. No continuous screen stream. No long-term memory layer or recall injection. No voice. No portal/non-GNOME capture backend. No Wayland-native pointer hint. No robust multi-monitor/coordinate mapping: capture is full-desktop on the single primary display and ink maps onto the primary display. The custom preset has no compaction/context-management group yet, so very long sessions may eventually need a new Assistant session (delete `session.json` while Harness is stopped, or remove it and reload the bundle). The assistant's file/shell/helper tools run with no approval prompts. A GNOME/Electron launch can show an "app is ready" system notification; it is not generated by this code and can be dismissed.
+No screen input control. No continuous screen stream. No long-term memory layer or recall injection. No voice. No portal/non-GNOME capture backend. No Wayland-native pointer hint. No robust multi-monitor/coordinate mapping: capture is full-desktop on the single primary display and ink maps onto the primary display. The custom preset has no compaction/context-management group yet, so very long sessions may eventually need a new Assistant session (delete `session.json` while Harness is stopped, or remove it and reload the bundle). The overlay keeps one persistent Assistant session at a time and has no session picker or reset button; the DeepDive workspace is where to browse durable conversations. Cloud replies fade after a fixed 30 s; there is no settings surface for that or for reasoning. The assistant's file/shell/helper tools run with no approval prompts. A GNOME/Electron launch can show an "app is ready" system notification; it is not generated by this code and can be dismissed.
