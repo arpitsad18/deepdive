@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "DeepDive companion",
-    "description": "Lets the DeepDive whale on your desktop talk to this Harness profile, stream live replies, and keep one persistent assistant conversation.",
+    "description": "Lets the DeepDive whale talk to this Harness profile with one persistent assistant session, real web/file/helper tools, on-screen inspection, and live guidance ink.",
     "detail": "docs/DETAIL.md"
   }
 }

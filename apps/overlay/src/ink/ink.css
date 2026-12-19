@@ -1,0 +1,109 @@
+/*
+ * The ink layer. White halo + DeepSeek-blue stroke stays legible on any app;
+ * label pills use the same soft solid surfaces as the clouds. Nothing here
+ * accepts pointer input.
+ */
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+.ink-root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  font-family: 'DM Sans', 'Noto Sans', 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.ink-shapes {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.ink-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ink-shape {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ink-halo {
+  stroke: rgba(255, 255, 255, 0.96);
+  stroke-width: 10;
+}
+
+.ink-main {
+  stroke: #4d6bfe;
+  stroke-width: 4.5;
+}
+
+.ink-tint {
+  fill: rgba(77, 107, 254, 0.075);
+  stroke: none;
+}
+
+.ink-label {
+  position: absolute;
+  display: inline-block;
+  max-width: 320px;
+  padding: 7px 11px 8px;
+  border: 1px solid rgba(77, 107, 254, 0.15);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow:
+    0 12px 22px -14px rgba(17, 27, 80, 0.46),
+    0 2px 4px rgba(17, 27, 80, 0.08);
+  color: #182242;
+  font-size: 13.5px;
+  font-weight: 550;
+  line-height: 1.36;
+  letter-spacing: -0.004em;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  pointer-events: none;
+  transform-origin: 0 0;
+}
+
+.ink-step-badge {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 2.5px solid #ffffff;
+  border-radius: 50%;
+  background: #4d6bfe;
+  box-shadow:
+    0 8px 16px -8px rgba(17, 27, 80, 0.55),
+    0 0 0 1px rgba(24, 35, 90, 0.08);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+  font-variant-numeric: tabular-nums;
+}
+
+.ink-label--step {
+  max-width: 280px;
+  padding: 6px 10px 7px;
+  font-size: 13px;
+  font-weight: 500;
+}

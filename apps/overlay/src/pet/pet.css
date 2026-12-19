@@ -27,11 +27,60 @@
 }
 
 .whale {
+  position: relative;
+  z-index: 2;
   display: block;
   width: 100%;
   height: 100%;
   pointer-events: none;
   -webkit-user-drag: none;
+}
+
+/* Two little helpers peek out from behind the main whale when agents team up. */
+.helper {
+  position: absolute;
+  z-index: 1;
+  top: 22px;
+  width: 92px;
+  height: 92px;
+  opacity: 0;
+  pointer-events: none;
+  -webkit-user-drag: none;
+  transform: translateY(8px) scale(0.86);
+  transition:
+    opacity 220ms ease,
+    transform 380ms var(--dd-ease-spring);
+}
+
+.helper--left {
+  left: -42px;
+}
+
+.helper--right {
+  right: -42px;
+}
+
+.stage.is-team .helper {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.stage.is-team .helper--left {
+  animation: helper-bob-left 2.6s ease-in-out infinite;
+}
+
+.stage.is-team .helper--right {
+  animation: helper-bob-right 2.3s ease-in-out 0.2s infinite;
+}
+
+@keyframes helper-bob-left {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-3px) rotate(-2deg) scale(1.02); }
+}
+
+@keyframes helper-bob-right {
+  0%, 100% { transform: translateY(-2px) rotate(2deg) scale(1); }
+  50% { transform: translateY(2px) rotate(0deg) scale(1.02); }
 }
 
 /* The hover input is a small cloud that lifts out above the whale. */
@@ -215,5 +264,15 @@
 
   .stage.is-input-visible .input-cloud {
     transform: none;
+  }
+
+  .helper {
+    transition: opacity 100ms linear;
+    transform: none;
+  }
+
+  .stage.is-team .helper {
+    transform: none;
+    animation: none;
   }
 }

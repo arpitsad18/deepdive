@@ -13,7 +13,10 @@ const promptEl = document.getElementById('prompt')
 const inputError = document.getElementById('inputError')
 const petHit = document.getElementById('petHit')
 const mascot = document.getElementById('whale')
+const helperLeft = document.getElementById('helperLeft')
+const helperRight = document.getElementById('helperRight')
 
+const ACTIVITY_KINDS = new Set(['thinking', 'analysis', 'tool', 'web_search', 'fetch', 'team'])
 const DWELL_MS = 170
 const HIDE_GRACE_MS = 280
 const IDLE_MS = 45_000
@@ -31,6 +34,8 @@ const state = {
   sending: false,
   thinking: false,
   replying: false,
+  activityKind: null,
+  teamActive: false,
   inputVisible: false,
   inputFocused: false,
   hoverPet: false,
@@ -69,6 +74,10 @@ function computeWhaleState() {
   if (t < state.pokeUntil) return 'poked'
   if (t < state.errorUntil) return 'error'
   if (state.replying) return 'replying'
+  // Analysis leans in; tool work thinks with the thought bubble. The work
+  // bubble in the cloud window carries the more specific scene.
+  if (state.activityKind === 'analysis' || state.activityKind === 'team') return 'hover'
+  if (state.activityKind !== null) return 'thinking'
   if (state.thinking) return 'thinking'
   if (t < state.happyUntil) return 'happy'
   if (state.inputFocused) return 'listening'
@@ -77,7 +86,20 @@ function computeWhaleState() {
   return 'idle'
 }
 
+function syncTeamVisual() {
+  const active = state.activityKind === 'team' && !state.replying
+  if (active === state.teamActive) return
+  state.teamActive = active
+  stage.classList.toggle('is-team', active)
+  for (const helper of [helperLeft, helperRight]) {
+    if (helper === null) continue
+    helper.setAttribute('aria-hidden', active ? 'false' : 'true')
+    if (typeof helper.setState === 'function') helper.setState(active ? 'hover' : 'idle')
+  }
+}
+
 function refreshWhale() {
+  syncTeamVisual()
   setWhaleState(computeWhaleState())
 }
 
@@ -254,6 +276,7 @@ async function submitPrompt() {
   state.happyUntil = 0
   state.errorUntil = 0
   state.pokeUntil = 0
+  state.activityKind = null
   state.thinking = true
   state.replying = false
   promptEl.value = ''
@@ -271,6 +294,7 @@ async function submitPrompt() {
   state.sending = false
   stage.classList.remove('is-busy')
   if (result === null || result === undefined || result.ok !== true) {
+    state.activityKind = null
     state.thinking = false
     state.replying = false
     if (promptEl.value.trim() === '') {
@@ -289,6 +313,24 @@ function handleBridgeEvent(event) {
   if (event === null || typeof event !== 'object' || typeof event.type !== 'string') return
 
   switch (event.type) {
+    case 'activity': {
+      const kind = typeof event.kind === 'string' ? event.kind : 'idle'
+      if (kind === 'idle') {
+        state.activityKind = null
+        state.thinking = false
+        state.replying = false
+      } else if (ACTIVITY_KINDS.has(kind)) {
+        state.activityKind = kind
+        state.thinking = true
+        state.replying = false
+        state.happyUntil = 0
+        state.errorUntil = 0
+        touchActivity()
+      }
+      api.qaMark?.({ type: 'activity', kind })
+      refreshWhale()
+      return
+    }
     case 'status': {
       if (event.status === 'running') {
         if (!state.thinking && !state.replying) {
@@ -297,6 +339,7 @@ function handleBridgeEvent(event) {
           refreshWhale()
         }
       } else if (event.status === 'idle') {
+        state.activityKind = null
         state.thinking = false
         if (state.replying) state.replying = false
         refreshWhale()
@@ -304,6 +347,7 @@ function handleBridgeEvent(event) {
       return
     }
     case 'assistant_begin': {
+      state.activityKind = null
       state.thinking = true
       state.replying = false
       state.happyUntil = 0
@@ -334,12 +378,14 @@ function handleBridgeEvent(event) {
       return
     }
     case 'assistant_error': {
+      state.activityKind = null
       state.thinking = false
       state.replying = false
       triggerError()
       return
     }
     case 'assistant_done': {
+      state.activityKind = null
       state.thinking = false
       state.replying = false
       touchActivity()
@@ -349,7 +395,10 @@ function handleBridgeEvent(event) {
       return
     }
     case 'error': {
-      if (event.fatal === true) triggerError()
+      if (event.fatal === true) {
+        state.activityKind = null
+        triggerError()
+      }
       return
     }
     default:
@@ -364,6 +413,7 @@ function handleBridgeStatus(status) {
   state.bridge = next
   state.bridgeError = typeof status.error === 'string' ? status.error : null
   promptEl.placeholder = next === 'connected' ? 'Ask DeepDive…' : 'Waking up DeepDive…'
+  if (next !== 'connected') state.activityKind = null
 
   if (next !== 'connected' && previous === 'connected' && (state.thinking || state.replying)) {
     state.thinking = false

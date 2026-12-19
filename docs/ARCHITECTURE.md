@@ -1,108 +1,137 @@
-# Architecture (v0 personal-assistant slice)
+# Architecture (v0.2 — personal assistant with screen guidance)
 
-DeepDive is two cooperating pieces that share one local machine and one screen corner.
+DeepDive is three cooperating pieces on one machine: a Host bundle inside DeepSeek Harness, and an Electron overlay with three windows.
 
 ```text
 ┌────────────────────────────── DeepSeek Harness Desktop ──────────────────────────────┐
-│  @local/deepdive-assistant  (Host plugin, packages/dsh-assistant)                     │
+│  @local/deepdive-assistant  (Host plugin + bundle patch)                               │
 │                                                                                       │
-│  context: agents, agentDefaultModel, systemPrompt, approval                            │
-│    │                                                                                  │
-│    ├─ persistent Assistant agent session (deepseek-flash via the active DSH account) │
-│    │     + scoped persona section "deepdive:companion"                               │
-│    │                                                                                  │
-│    └─ authenticated loopback bridge                                                  │
-│          GET  /events   SSE: hello, ready, status, assistant_begin, attempt_start,    │
-│                         token, attempt_end, assistant_error, assistant_done          │
-│          POST /message  queue a user message and return its id                        │
-│          POST /cancel   stop the active reply (endpoint ready; UI control next)        │
-│          GET  /health                                                                 │
+│  deepdive agent preset (mounted into this agent's scope):                             │
+│    time-context · web_search/search · web_fetch · bash · read/write/edit/glob/grep     │
+│    · subagent / subagent_fork / workflow · file-reference tools                        │
+│    + DeepDive's scoped look_at_screen / annotate_screen                               │
+│                                                                                       │
+│  persistent Assistant session (deepseek-flash via the active DSH account)             │
+│    + companion persona "deepdive:companion"                                          │
+│    + durable session log and screenshot attachments owned by Harness                  │
+│                                                                                       │
+│  authenticated loopback bridge                                                        │
+│    GET  /events   SSE: hello, ready, status, assistant_begin, attempt_start,          │
+│                   token, attempt_end, activity, annotate, capture_hide/show, ...      │
+│    POST /message  queue a prompt (+ optional resting-pointer hint)                    │
+│    POST /capture-ready  overlay acknowledges windows hidden                           │
+│    POST /cancel   stop the active reply (no visible control yet)                      │
+│    GET  /health                                                                       │
+│                                                                                       │
+│  tools: capture-screen.py → GNOME compositor screencast → PNG → attachment            │
+│  tools: annotate_screen → validates marks → broadcasts annotate event                 │
 └───────────────────────────────────────┬───────────────────────────────────────────────┘
                                         │ http://127.0.0.1:<random>, Bearer token
                                         │ descriptor at ~/.config/deepdive/bridge.json
 ┌───────────────────────────────────────▼───────────────────────────────────────────────┐
-│  Electron overlay  (apps/overlay)                                                      │
+│  Electron overlay  (apps/overlay, XWayland + software rendering)                      │
 │                                                                                       │
 │  main.mjs                                                                             │
 │    ├─ reads descriptor, owns SSE + POSTs, reconnects with backoff                     │
-│    ├─ positions two frameless, transparent, always-on-top XWayland windows             │
-│    ├─ forwards bridge events + accepted user messages to renderers                    │
-│    ├─ polls cursor for the whale's gaze                                               │
-│    └─ only activates the pet window when the input needs the keyboard                  │
+│    ├─ positions the pet, cloud, and ink windows; relays cursor and pointer rest        │
+│    ├─ handles capture_hide / capture_show and never lets a resize re-show a window     │
+│    │   during a screen capture                                                        │
+│    └─ sends annotate events to the ink renderer; clears ink on a new request          │
 │                                                                                       │
-│  pet window (360×320, interactive)          cloud window (430×auto, click-through)     │
-│    ├─ <dd-whale> animated mascot             ├─ last 2 turns of conversation            │
-│    ├─ hover cloud input                      ├─ cloud puffs + thought trail              │
-│    ├─ focus/dwell choreography               ├─ thinking dots, streaming caret, errors  │
-│    └─ state machine for the whale            └─ localStorage cache, 0600 userData       │
+│  pet window (360×320, interactive)     cloud window (430×auto, click-through)         │
+│    ├─ <dd-whale> + two helper whales     ├─ last 2 turns of conversation               │
+│    ├─ hover cloud input                  ├─ work bubble + animated scene                │
+│    ├─ focus/dwell choreography           ├─ thought trail, streaming caret, errors      │
+│    └─ activity → whale posture           └─ localStorage cache, 0600 userData           │
+│                                                                                       │
+│  ink window (full primary display, click-through, below pet/cloud, above apps)         │
+│    ├─ SVG white-halo + blue strokes; circles, boxes, underlines, arrows               │
+│    └─ HTML label pills and numbered step badges, placed outside targets                │
 └───────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ## Why this split
 
 - **DSH stays the brain.** The Assistant's session log, model route, compaction, tools, credentials and token accounting remain owned by DeepSeek Harness. We did not build a second agent loop or copy credentials.
-- **The overlay stays dumb.** It renders what the bridge streams, holds the input, and owns only presentation state. If it crashes or restarts, the next message still belongs to the same DSH session.
-- **The wire is explicit and local-only.** A per-launch bearer token, a `0600` descriptor and a `127.0.0.1` bind keep the bridge off the network. The renderer never receives the token; main.mjs does the HTTP.
+- **The overlay stays the face.** It renders what the bridge sends, holds the input, draws ink, and owns presentation state. If it crashes or restarts, the next message still belongs to the same DSH session.
+- **The wire is local-only.** A per-launch bearer token, a `0600` descriptor and a `127.0.0.1` bind keep the bridge off the network. The renderer never receives the token; main.mjs does the HTTP.
+- **Screen guidance is on-demand and read-only.** The assistant can look and draw; it has no mouse/keyboard injection tools.
 
-## Host plugin (`packages/dsh-assistant`)
+## Host bundle and agent preset
 
-The bundle has one Host row, `@local/deepdive-assistant`, with `inject = ['agents']` and optional lookups for `agentDefaultModel`, `systemPrompt`, `approval`, `sessions`, and `subagents`.
+`packages/dsh-assistant/cordis.patch.yml` inserts two things: the `deepdive-assistant` Host plugin and a `preset-deepdive` agent-preset declaration. The preset is deliberately narrow: web, file/shell, and helper agents, plus time context. It does **not** include the standard preset's coding-persona, plan mode, ask-user tool, or presentation tools, so nothing stalls waiting for a UI the overlay does not have.
 
-On first message (or when the overlay's event stream connects) it:
+The session header records `agentPreset: "deepdive"`. A new agent scope is not composed automatically from that header: in its `setup` callback the bridge calls `agentPresets.mount(agentCtx, 'deepdive')` before installing its persona section and the two screen tools. If the preset declaration is missing or fails to load, `setup` fails rather than creating a tool-less assistant.
 
-1. Reads `~/.config/deepdive/session.json` for the persistent assistant session id. A fresh id is created once if absent.
-2. Resumes that session if possible; otherwise creates it with `cwd = ~/.local/share/deepdive/workspace`. If a prior plugin instance still owns the live agent, it is reused instead of competing for the writer lock.
-3. Installs a scoped system-prompt section at `DEPLOYMENT_PERSONA_SUFFIX + 100` with the companion voice and boundaries. It is scoped to this agent, so other DSH sessions are untouched.
-4. Sets this session's approval policy to `never` after creation, so a chat tool call cannot stall on an approval dialog that has nowhere to appear. The persona asks the model to use tools only when the request genuinely needs them.
+`session.json` now stores `{ sessionId, agentPreset }`. A session created before the preset existed (or under a different preset) cannot gain the preset tools in place, so the bridge writes a fresh session id and logs one migration line; the old session stays in Harness history. That is why this upgrade starts a fresh context.
 
-### Message → token path
+### Tools
 
-`POST /message` validates text, assigns a message id, queues it and returns `202` immediately. The pump runs one turn at a time. For each turn it broadcasts `assistant_begin`, calls `agent.followup({id, role:'user', content:[{type:'text', text}], source:{kind:'user'}})` and waits for the agent (plus any managed subagent work) to settle.
+- **`look_at_screen`** (no parameters) returns the image plus its pixel dimensions and, when available, the pointer-rest hint described under "Pointer hint" below. It is the only way the assistant sees the screen.
+- **`annotate_screen`** accepts a mode (`replace` / `add` / `clear`) and up to 24 marks, each with screenshot-pixel coordinates. Supported kinds: circle (x,y centre, radius), box and underline (x,y top-left, width/height), arrow (x,y → toX,toY), label (white pill at x,y), and step (numbered badge at x,y, optional text). Steps may include the target's approximate width/height so the badge pins to the target's corner and the label can sit outside the control. The bridge validates the arguments, checks that the overlay is connected, and requires a fresh `look_at_screen` from the same user turn (`bridge.lastScreen` is cleared on every new message; captures older than five minutes are stale). It broadcasts one `annotate` event and returns a count. Clear mode needs no screenshot.
+- **Tool results:** the screenshot is validated and admitted through the Host `attachments.saveImage`, then returned as a normal tool result with a `{type:'image', attachment}` block. The image lives in the DSH session's attachment store as part of that tool result; the temporary `.webm`/`.png` files are deleted. This is the only durable copy of the screenshot.
+- The tool definitions are registered on the agent's own scope, so other Harness sessions do not get screen tools.
 
-While the agent runs, a root `agent/assistant-stream` listener filters for the current agent and forwards:
+### Persona and tool policy
 
-- `attempt_start` / `attempt_end` for each provider attempt. A segment is kept only when the end frame says it committed as `assistant/message`; `assistant/attempt` segments and abandoned attempts are dropped.
-- `token` for every non-empty `text-delta`. Reasoning deltas and tool-call deltas stay inside Harness.
+The persona section is installed at `DEPLOYMENT_PERSONA_SUFFIX + 100`. It sets the companion voice, tells the assistant to use its real screen/web/helper tools rather than guessing, and asks for short plain text (no Markdown syntax). The session's approval policy is still `never`: there is no overlay approval dialog, so the assistant's bash/file/web/helper tools run without blocking. The preset's tools are scoped to this session and run with the user's file permissions; the persona asks for restraint but this is not a security sandbox.
 
-`assistant_done` carries the concatenated committed text so the overlay can recover even if an edge was crossed while the stream was reconnecting. `assistant_error` carries a readable failure from agent errors or the final turn's error reason. Live tokens are shown while an attempt is in flight, but attempts that end as `assistant/attempt` or `abandoned` are removed from the bubble, so the settled text matches what the session committed.
+## Screen capture
 
-`POST /cancel` marks the current run cancelled, clears the queue and calls `agent.cancel({kind:'user'})`. The endpoint exists; a visible Stop control is deliberately left for the next pass so the first slice stays small.
+On this GNOME 50 / Wayland desktop the direct `org.gnome.Shell.Screenshot` D-Bus method is denied to ordinary applications. The compositor's `org.gnome.Shell.Screencast` interface is allowed and is what `capture-screen.py` uses:
 
-### Lifecycle
+1. `look_at_screen` checks that the overlay is connected, then generates a capture id and broadcasts `capture_hide` over SSE.
+2. Main hides the pet, cloud and ink windows after recording which were visible, then POSTs `/capture-ready`. The bridge waits for that acknowledgement (or 900 ms).
+3. The helper starts a ~0.55 s screencast via PyGObject/Gio over a single session-bus connection, stops it on the same connection, extracts the last frame with `ffmpeg` (`-sseof`), reads dimensions with `ffprobe`, and writes a PNG. No recording is left running. The helper requires PyGObject with Gio and ffmpeg/ffprobe; there is no portal fallback and no non-GNOME backend yet.
+4. The bridge reads the PNG, restores the overlay (`capture_show`), attaches the image to the DSH session, records `{width, height, at}` as `lastScreen`, and returns the image plus a pointer hint.
+5. The overlay restores pet/cloud/ink windows. `placeCloud` is forbidden from showing a hidden cloud window while `captureHiddenState` is set; this fixed the race where a work-bubble resize made the cloud reappear in the screenshot. A 15-second watchdog restores the overlay if the bridge dies mid-capture.
 
-The HTTP server starts inside a Cordis effect when the bundle loads and closes when it unloads. Cleanup removes the descriptor only if it still belongs to this launch, closes SSE clients, cancels any active turn, and disposes the agent handle it owns. A stale descriptor is harmless: the overlay retries and a later Harness launch overwrites it.
+Captures are the full desktop (primary screen on this single-display setup). The overlay is hidden for the capture, so it never sees the whale, clouds, or ink. The pointer is not drawn. The capture excludes nothing else; anything on screen at that moment is included and stored in the DSH session attachment store. Clear old screenshots by deleting the Assistant session in Harness if that matters.
 
-## Overlay main process (`apps/overlay/main.mjs`)
+### Pointer hint ("what's this?")
 
-- **Windowing:** two `BrowserWindow`s with `transparent`, `frame:false`, `hasShadow:false`, `alwaysOnTop`, `skipTaskbar` and `focusable` set per role. On Linux the process is launched on XWayland (`--ozone-platform=x11`) because native Wayland does not allow apps to control z-order. The npm script also unsets `ELECTRON_RUN_AS_NODE`, which is present in the embedding environment and would otherwise turn the launch into a Node process.
-- **GPU:** the launch uses `--disable-gpu` (and `app.disableHardwareAcceleration()`), because this desktop's Electron GPU process cannot open DRI under the current sandbox and otherwise crash-loops. A small vector overlay renders cleanly in software. On an unrestricted desktop the flag can be dropped later.
-- **Layout:** pet window is bottom-right with a 16px edge margin; cloud window width 430 sits directly above it, bottom-anchored, maximum height `petTop - 12`. The cloud window height follows the renderer's measured content; `placeCloud(0)` hides it when there are no turns.
-- **Click-through:** the cloud window is created `focusable:false`, then `setIgnoreMouseEvents(true)` is applied at creation and after load. It never takes focus or blocks the desktop.
-- **Input → keyboard activation:** a real pointer move over the whale (or an explicit click) is required before the input is allowed to request the keyboard. A window that appears under a resting pointer does not steal the caret. The pet window is focused only from the input path; the cloud window never is.
-- **Window data:** `overlay:state`, `pet:focus`, `pet:blur`, `pet:menu`, `bridge:send`, `bridge:cancel`, `cursor`, `cloud:resize`, and the bridge channels. `preload.cjs` exposes a narrow, explicit contextBridge API; `nodeIntegration` is off and `contextIsolation` is on.
-- **Discovery:** each reconnect re-reads `~/.config/deepdive/bridge.json`, so a Harness restart that rotates port/token is picked up without restarting the overlay. Missing descriptor, HTTP failure and stream close schedule a backoff reconnect (700ms → capped 4s).
-- **Persistence location:** Electron `userData` is `~/.config/deepdive/overlay`, so the conversation cache (localStorage) lives alongside the bridge descriptor instead of the generic Electron app directory. The cache is keyed by the bridge's session id and is cleared when a different session id connects.
-- **Exit:** right-click the whale → Quit DeepDive (or SIGTERM/SIGINT). The cloud window has no controls; the pet window is the only interactive surface.
+The main process polls the pointer every 60 ms for the whale's gaze. It also records the last position where the pointer rested for at least 350 ms outside the pet and cloud windows (`lastRestingPointer`). When the user sends a prompt, that coordinate (if less than 60 s old) is included with `POST /message`; the bridge forwards it as an optional `pointer` field in the `look_at_screen` result text. The model is told to use it only as a hint for "this"/"that". The bridge clears both the stored hint and `lastScreen` on each new message.
 
-## Pet renderer (`apps/overlay/src/pet`)
+This works when the resting target was an X11/XWayland window, because Electron on Ozone X11 reads the X pointer. Over native Wayland surfaces the X pointer position can be stale, so the hint may be missing or imprecise; the assistant then reasons from the screenshot alone and can ask for clarification. Verified both cases in [VERIFICATION.md](VERIFICATION.md).
 
-The pet page owns:
+### Ink rendering
 
-- The hover choreography: pointerenter shows the input cloud; first pointermove schedules focus after a 170ms dwell; moving a little further onto the input focuses immediately; clicking also focuses. Leaving with an empty focused field hides and blurs after 280ms; leaving with a draft keeps the draft locally so returning to hover restores it; Escape folds the cloud away and returns the keyboard; window blur folds it away.
-- The state machine feeding `<dd-whale>`:
-  - `poked` while a click's 900ms squish is held, then `error` while an error notice lasts, then `replying` while deltas stream, `thinking` from submit until the first delta, `happy` for 1.5s after a completed reply, `listening` while the field is focused, `hover` while the pointer is over either interactive surface, `sleepy` after 45s of no activity, otherwise `idle`.
-  - Transient signals (`poke`, `error`, `happy`) clear by timestamp; a token burst schedules `pulse()` at most once per 55ms; cursor points from main are normalised against the whale's bounding box and passed to `setGaze`.
-- The fallback module in `pet/fallback.js` is only used if `mascot/whale.js` fails to load; it is deliberately small so a broken art module cannot leave the overlay with no way to type.
+The ink window is a full-primary-display, transparent, always-on-top, click-through window created before the pet and cloud windows. The assistant's annotations are rendered only there. On annotation events main shows it inactive, sends the event to `ink:update`, and calls `moveTop()` on the visible pet/cloud windows so the reading layer stays above the ink. `xwininfo` confirms the three windows; the QA frame with an ink circle under the whale and cloud shows the whale and cloud painting over the ink. The call may log an Electron `_NET_RESTACK_WINDOW` atom-cache warning on X11, but the resulting order is correct.
 
-The `<dd-whale>` itself owns the SVG, the physics and the expression transitions. See `apps/overlay/src/mascot/README.md` for its API, state table, performance notes and reduced-motion behaviour. Its `no-poke` attribute is set here because the host owns the input/state timing; clicking the pet frame calls the host's `triggerPoke`, which holds the poked state.
+`ink.js` stores only the current mark list and the source dimensions. It maps screenshot pixels onto the window (`scaleX = innerWidth / sourceWidth`, similarly Y), draws geometry twice — a 10px white halo under a 4.5px `#4d6bfe` stroke — with round caps, and animates the stroke draw-in for 460 ms via `getTotalLength()` and the Web Animations API. A translucent blue tint sits inside circles/boxes. Label pills and step badges are HTML from the cloud system: white pill, DM Sans 13–13.5px, soft shadow. Labels are measured, clamped to the viewport and for steps placed above/below/right/left of the target box, choosing the first candidate that fits so they never cover the target. Step badges pin to the target's top-left corner when the model supplied width/height. On resize the current marks re-render from the stored source frame. `prefers-reduced-motion` skips draw-in and pop animations. `clear` empties the SVG/labels; a new user message triggers main's `clearInk()` before the turn starts. Mode `add` appends marks; `replace` starts fresh.
 
-## Cloud renderer (`apps/overlay/src/clouds`)
+The ink layer is intentionally non-interactive; there is no eraser or click-to-dismiss. Clear by sending a new prompt or asking the assistant to call `annotate_screen` in clear mode. Annotations are not persisted across overlay restarts.
 
-- The renderer keeps a serialisable array of `{id, user, assistant}` turns and groups events by `turnId` (the user message id returned by `POST /message`). Assistant text during a turn is a `Map` of attempt ids, so an abandoned attempt's already-streamed tokens can be removed cleanly when its `attempt_end` arrives. `assistant_done` replaces the attempt map with the final committed text.
-- Only the newest two turns are rendered, keeping the window readable and the desktop uncluttered. Older turns stay in the history cache and come back if newer turns are absent. The cloud window is bottom-anchored, so if a very long reply exceeds the max height, the top of the older turn clips before the newest text does.
-- Layout height is measured from the thread plus the root padding and sent through `cloud:resize`; a `ResizeObserver` on the thread and a `requestAnimationFrame`-throttled reporter keep churn low. Main clamps the height and keeps the window anchored to the pet.
-- All model text is assigned with `textContent`; no model HTML is ever parsed. The cache is trimmed to 16 turns and persisted to localStorage with a debounce during streaming and immediately on completion. If the stream drops mid-reply, active turns are marked with a readable interruption line.
-- The window is transparent and click-through. Its visual vocabulary — white cloud body, three asymmetric puffs, soft drop shadow, three-bubble thought trail pointing at the whale — lives entirely in CSS; the puffs are elements, not a background image.
+## Work animations
+
+The bridge derives one activity at a time from the assistant's real execution:
+
+- `thinking` is the default from `assistant_begin` until something more specific happens.
+- `analysis` is active while a reasoning block is streaming (`block-start`/`reasoning-delta`/`block-end`), and after any `tool/result` while the model consumes it. It is the signal that the assistant is reading/thinking about returned information.
+- `tool`, `web_search`, and `fetch` come from committed `session/event` `tool/call` events. Names `web_search` / `web_fetch` map to their specific scenes; every other tool is the generic gear scene. A tool stays active until its matching `tool/result` arrives.
+- `team` comes from active helper agents (`subagent/start` and `subagent/end` events scoped to this assistant's tree) and from team-classified tools (`subagent`, `subagent_fork`, `workflow`, `list_agents`, `wait_agent`, `send_message`, `team_*`). Team outranks other activities.
+- When the active tools end after a result, the state falls back to `analysis`; otherwise `thinking`. `assistant_done`/error sends `activity: idle`. The bridge broadcasts on every transition (it does not dedupe identical kinds) so the cloud can re-show a work bubble after a text segment.
+
+The overlay consumes activity events in two places:
+
+- **Cloud window** — `showActivity` builds a small white pill under the latest cloud: a 34px scene (three breathing dots, a note card with a scanning band, a gear with a twinkle, a magnifier panning over result pips, a page/arrow dropping into a tray, two bobbing mini whales) and a two-line label. The cloud also handles the screen tools' labels: "Looking at your screen", "Drawing on your screen", and generic "Using a tool" with the tool name. A token event clears the bubble as soon as reply words arrive; a later activity event brings it back if the assistant starts another tool/analysis step. The bubble is included in the cloud window's measured height, so the window grows/shrinks bottom-anchored. All scene CSS animations are disabled under reduced motion.
+- **Pet window** — activity changes the whale posture: `thinking` / tool / fetch / search stay in the thinking pose with its thought cloud; analysis and team lean in with `hover`; reply text takes over with `replying`. For team, two smaller `<dd-whale>` helpers fade in behind the main whale and bob; they hide when the activity ends or text arrives. `replying` and `listening` still take priority over hover in the existing state machine; poke/error remain the top transient states.
+
+The activity dock only represents what the bridge actually reported; it is not a progress bar and does not claim completion. Stage captures for the docs were produced with `DEEPDIVE_QA=1` (SIGHUP sample ink, SIGWINCH activity cycle); real tool events were verified separately from QA logs. The scene label for team uses the live helper count when available.
+
+## Cloud replies
+
+- The renderer keeps a serialisable array of `{id, user, assistant}` turns keyed by the user-message id. Assistant text during an attempt is a `Map` of attempt ids so an abandoned attempt's streamed tokens are removed on `attempt_end`; `assistant_done` replaces attempts with the final committed text.
+- The newest two turns are rendered. Older turns stay in the local cache (up to 16) and return if newer ones disappear.
+- Height is measured from the `.content` wrapper (thread + work bubble) plus padding; a `ResizeObserver` on content and a rAF-throttled reporter keep churn low. Main clamps the height to the space above the pet and hides the window when the measured height is zero. Only when not hidden for a capture does main show it.
+- Model text is inserted with `textContent`; no model HTML is parsed. A display-only `softenMarkdown` strips paired `**`/`__`/backtick markers and converts `[label](http…)` to `label (http…)`; the raw text stays in the cache and session.
+- All scene SVG strings and label copy are local constants; tool names are inserted with `textContent` and truncated for the sub-label.
+
+## Pet renderer
+
+Unchanged focus choreography from v0: hover shows the input; the first real pointer move schedules a 170 ms dwell focus; moving onto the input focuses immediately; click focuses/pokes; leaving with an empty focused field folds and blurs; leaving with a draft preserves it; Escape folds and returns the keyboard; window blur hides the input and preserves a draft. The previous focus-return bug (`state.inputFocused` cleared by the synchronous blur before checking it) stays fixed by capturing the flag before blur.
+
+Activity handling is layered on top as described above. Pet-state updates are event-driven; QA marks log hover/focus/activity transitions for tests. The whale's own state sheet and API live in [apps/overlay/src/mascot/README.md](../apps/overlay/src/mascot/README.md).
 
 ## Protocol summary
 
@@ -112,18 +141,26 @@ The `<dd-whale>` itself owns the SVG, the physics and the expression transitions
 | server → client | `ready` | Assistant agent/session resolved |
 | server → client | `status` | `running` when the pump starts, `idle` when the queue drains |
 | server → client | `assistant_begin` | A queued user turn starts executing |
-| server → client | `attempt_start` | Provider attempt begins; `turnId`/`attemptId` |
-| server → client | `token` | Non-empty model `text-delta`; carries `turnId`/`attemptId` |
-| server → client | `attempt_end` | `keep: true` only for `assistant/message` commits |
-| server → client | `assistant_error` | Readable turn failure |
-| server → client | `assistant_done` | Turn finished; final text, `error`, `cancelled` |
+| server → client | `attempt_start` / `token` / `attempt_end` | Response attempt and text deltas (`keep` on commit) |
+| server → client | `activity` | `{kind, tool?, count?}`: thinking, analysis, tool, web_search, fetch, team, idle |
+| server → client | `annotate` | Mark list, mode, and source pixel dimensions for the ink window |
+| server → client | `capture_hide` / `capture_show` | Hide all overlay windows for a clean capture / restore them |
+| server → client | `assistant_error` / `assistant_done` | Turn outcome |
 | server → client | `error` | Fatal bridge/agent startup notice |
-| client → server | `POST /message` | `{text}` → `{ok, id}` |
+| client → main | `POST /message` | `{text, pointer?}` → `{ok, id}` |
+| main → server | `POST /capture-ready` | `{id}` acknowledgement that overlay windows are hidden |
 | client → server | `POST /cancel` | Abort active run, clear queue |
 | client → server | `GET /health` | Session/model/busy/agent-ready snapshot |
 
-Main also emits local Electron IPC: `bridge:status`, `bridge:user` (accepted message to the cloud renderer), `cursor`, `cloud:resize`. The pet renderer currently ignores `bridge:user`; user notes are the cloud renderer's job.
+Main also emits local Electron IPC: `bridge:status`, `bridge:user`, `cursor`, `cloud:resize`, `ink:update`. The pet renderer ignores `bridge:user`; user notes are the cloud renderer's job.
 
-## Not in this slice
+## Local files and lifecycle
 
-No microphone/STT, no TTS, no screen capture or input injection, no Skydive handover/live loop, no long-term memory store yet, no automatic login/autostart, no cross-platform packaging. The Assistant session's conversation persistence under DSH and the overlay's two-turn visual cache are present; memory as a separate inspectable layer comes next.
+- The bridge server starts inside a Cordis effect when the bundle loads and closes when it unloads. Cleanup removes the descriptor only if it still belongs to this launch, closes SSE clients, resolves capture waiters, removes subagent listeners, cancels any active turn, and disposes the agent handle it owns.
+- The preset is mounted during `setup`; if mounting fails the agent creation fails with a clear error rather than silently running without the promised tools. Reloading the bundle (Plugins → toggle off/on) starts a new agent epoch; sessions persist.
+- The overlay's `userData` cache is keyed by session id and cleared when a different session connects. `session.json` migration to a new preset therefore clears the visible clouds on the next overlay reconnect.
+- The overlay claims the single-instance lock, opens three windows, and quits when any window closes (right-click whale → Quit). The ink window is hidden until needed. On exit, timers and windows are cleaned up.
+
+## Known limits
+
+No screen input control. No continuous screen stream. No long-term memory layer or recall injection. No voice. No portal/non-GNOME capture backend. No Wayland-native pointer hint. No robust multi-monitor/coordinate mapping: capture is full-desktop on the single primary display and ink maps onto the primary display. The custom preset has no compaction/context-management group yet, so very long sessions may eventually need a new Assistant session (delete `session.json` while Harness is stopped, or remove it and reload the bundle). The assistant's file/shell/helper tools run with no approval prompts. A GNOME/Electron launch can show an "app is ready" system notification; it is not generated by this code and can be dismissed.

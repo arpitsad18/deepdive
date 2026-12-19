@@ -14,15 +14,42 @@ const api = window.deepdive
 if (api === undefined) throw new Error('DeepDive preload bridge is unavailable.')
 
 const root = document.querySelector('.cloud-root')
+const content = document.getElementById('content')
 const thread = document.getElementById('thread')
+const activityDock = document.getElementById('activityDock')
 
 const STORAGE_KEY = 'deepdive.thread.v1'
 const MAX_HISTORY_TURNS = 16
 const MAX_VISIBLE_TURNS = 2
 const THINKING_FALLBACK = 'That reply was interrupted.'
 
+/**
+ * One small animated scene per kind of work. All geometry is local SVG; the
+ * classes are the animation hooks in clouds.css. The whale and the work bubble
+ * are the only motion in this window, so the scenes stay tiny and deliberate.
+ */
+const SCENES = {
+  thinking: `<svg viewBox="0 0 36 36" aria-hidden="true" focusable="false"><circle class="th-dot th-dot--a" cx="11" cy="18" r="3.2"/><circle class="th-dot th-dot--b" cx="18" cy="18" r="4"/><circle class="th-dot th-dot--c" cx="25" cy="18" r="3.2"/></svg>`,
+  analysis: `<svg viewBox="0 0 36 36" aria-hidden="true" focusable="false"><rect x="6" y="5" width="24" height="26" rx="5" fill="#fff" stroke="#c9d4ff" stroke-width="1.4"/><rect x="10" y="10.5" width="16" height="2.2" rx="1.1" fill="#dbe3ff"/><rect x="10" y="15" width="12" height="2.2" rx="1.1" fill="#dbe3ff"/><rect x="10" y="19.5" width="14" height="2.2" rx="1.1" fill="#dbe3ff"/><rect x="10" y="24" width="9" height="2.2" rx="1.1" fill="#dbe3ff"/><g class="an-scan"><rect x="7.5" y="8" width="21" height="3.4" rx="1.7" fill="#4d6bfe" opacity=".22"/></g><circle class="an-node an-node--a" cx="27" cy="7" r="1.9"/><circle class="an-node an-node--b" cx="8" cy="29" r="1.4"/></svg>`,
+  tool: `<svg viewBox="0 0 36 36" aria-hidden="true" focusable="false"><g class="tool-gear"><circle cx="17" cy="18" r="8" fill="none" stroke="#4d6bfe" stroke-width="3.2" stroke-dasharray="4.2 3.1"/><circle cx="17" cy="18" r="3.2" fill="#4d6bfe"/></g><path class="tool-spark" d="M28 9.5l1.2 2.6 2.8.4-2 2 .5 2.8-2.5-1.3-2.5 1.3.5-2.8-2-2 2.8-.4z" fill="#9fb2ff"/></svg>`,
+  web_search: `<svg viewBox="0 0 36 36" aria-hidden="true" focusable="false"><g class="search-glass"><circle cx="15" cy="15" r="7.2" fill="rgba(255,255,255,.7)" stroke="#4d6bfe" stroke-width="2.6"/><path d="M20.4 20.4L28 28" fill="none" stroke="#4d6bfe" stroke-width="2.8" stroke-linecap="round"/><path d="M11.5 12.5a4.8 4.8 0 0 1 4-2" fill="none" stroke="#a9b8ff" stroke-width="1.6" stroke-linecap="round"/></g><circle class="search-pip search-pip--a" cx="29" cy="8" r="1.7" fill="#4d6bfe"/><circle class="search-pip search-pip--b" cx="5.5" cy="25.5" r="1.2" fill="#9fb2ff"/><circle class="search-pip search-pip--c" cx="30" cy="24" r="1.2" fill="#9fb2ff"/></svg>`,
+  fetch: `<svg viewBox="0 0 36 36" aria-hidden="true" focusable="false"><g class="fetch-page"><rect x="8" y="5" width="17" height="21" rx="3.5" fill="#fff" stroke="#c9d4ff" stroke-width="1.4"/><path d="M16.5 10v8m0 0l-3.2-3.2M16.5 18l3.2-3.2" fill="none" stroke="#4d6bfe" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="fetch-arrow"/></g><g class="fetch-tray"><path d="M8 28h19" fill="none" stroke="#4d6bfe" stroke-width="2.6" stroke-linecap="round"/><path d="M12 28v3h11v-3" fill="none" stroke="#b6c5ff" stroke-width="1.7" stroke-linejoin="round"/></g><circle class="fetch-pip" cx="28.5" cy="10" r="1.6" fill="#4d6bfe"/></svg>`,
+  team: `<svg viewBox="0 0 36 36" aria-hidden="true" focusable="false"><g class="team-whale team-whale--back"><path d="M15 21.5c0-4 3.4-6.8 7.8-6.8 3.4 0 5.8 1.7 6.8 4.2l2.5-2.3v5.9l-2.5-1.6c-1 3-3.9 4.9-7.5 4.9-4.4 0-7.1-1.7-7.1-4.3z" fill="#9fb2ff"/><circle cx="22.7" cy="18.2" r="1.2" fill="#fff"/><circle cx="23" cy="18.2" r=".65" fill="#1c2754"/></g><g class="team-whale team-whale--front"><path d="M3 23.4c0-4 3.4-6.8 7.8-6.8 3.4 0 5.8 1.7 6.8 4.2l2.4-2.3v5.9l-2.4-1.6c-1 3-3.9 4.9-7.5 4.9-4.4 0-7.1-1.7-7.1-4.3z" fill="#4d6bfe"/><path d="M4.2 24.5c1.8 2.8 5.9 3.2 9.3 2.2-2.3 2.3-7.3 2.4-9.3-.8z" fill="#fff" opacity=".9"/><circle cx="9.4" cy="20.2" r="1.3" fill="#fff"/><circle cx="9.7" cy="20.2" r=".7" fill="#1c2754"/></g><circle class="team-dot team-dot--a" cx="30" cy="26.5" r="1.4" fill="#4d6bfe"/><circle class="team-dot team-dot--b" cx="3" cy="9" r="1.1" fill="#9fb2ff"/></svg>`,
+}
+
+const ACTIVITY_COPY = {
+  thinking: { title: 'Thinking', sub: 'finding the thread' },
+  analysis: { title: 'Analyzing', sub: 'reading what came back' },
+  tool: { title: 'Using a tool', sub: 'working on it' },
+  web_search: { title: 'Searching the web', sub: 'sifting sources' },
+  fetch: { title: 'Fetching a page', sub: 'pulling in the source' },
+  team: { title: 'Helpers on it', sub: 'working alongside you' },
+}
+
 /** @type {{ sessionId: string | null, turns: Array<any> }} */
 const state = { sessionId: null, turns: [] }
+/** @type {{ kind: string | null, tool: string | null, count: number | null }} */
+const activity = { kind: null, tool: null, count: null }
 /** @type {Map<string, any>} */
 const turnsById = new Map()
 
@@ -61,6 +88,19 @@ function assistantText(assistant) {
     if (joined !== '') return joined
   }
   return assistant.text || ''
+}
+
+/**
+ * The cloud shows model text literally. A little display-only softening keeps
+ * Markdown emphasis and link syntax from leaking into the compact bubbles;
+ * the raw text stays intact in the cache and the Harness session.
+ */
+function softenMarkdown(text) {
+  return text
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, '$1 ($2)')
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+    .replace(/__([^_\n]+)__/g, '$1')
+    .replace(/`([^`\n]+)`/g, '$1')
 }
 
 function trimHistory() {
@@ -187,7 +227,7 @@ function buildCloud(assistant) {
   if (content !== '') {
     const text = document.createElement('span')
     text.className = 'cloud__text'
-    text.textContent = content
+    text.textContent = softenMarkdown(content)
     body.appendChild(text)
   }
 
@@ -232,6 +272,73 @@ function buildTurn(turn, older) {
   return element
 }
 
+function clearActivity() {
+  if (activity.kind === null && activityDock.hidden) return
+  activity.kind = null
+  activity.tool = null
+  activity.count = null
+  activityDock.hidden = true
+  activityDock.replaceChildren()
+  scheduleMeasure()
+}
+
+function showActivity(event) {
+  const kind = typeof event.kind === 'string' ? event.kind : ''
+  if (kind === 'idle' || kind === '') {
+    clearActivity()
+    return
+  }
+  const scene = SCENES[kind]
+  if (scene === undefined) return
+  const tool = typeof event.tool === 'string' && event.tool !== '' ? event.tool : null
+  const count = Number.isFinite(event.count) ? event.count : null
+  if (activity.kind === kind && activity.tool === tool && activity.count === count && !activityDock.hidden) return
+
+  let title = ACTIVITY_COPY[kind]?.title ?? 'Working'
+  let sub = ACTIVITY_COPY[kind]?.sub ?? 'one moment'
+  if (kind === 'tool') {
+    if (tool === 'look_at_screen') {
+      title = 'Looking at your screen'
+      sub = 'taking a clean capture'
+    } else if (tool === 'annotate_screen') {
+      title = 'Drawing on your screen'
+      sub = 'placing the marks'
+    } else {
+      title = 'Using a tool'
+      sub = tool === null ? 'working on it' : tool.replace(/_/g, ' ').slice(0, 42)
+    }
+  } else if (kind === 'team') {
+    title = 'Helpers on it'
+    sub = count !== null && count > 1 ? `${count} helpers are on it` : 'a helper is on it'
+  }
+
+  activity.kind = kind
+  activity.tool = tool
+  activity.count = count
+
+  const pill = document.createElement('div')
+  pill.className = 'activity-pill'
+  const sceneElement = document.createElement('div')
+  sceneElement.className = `activity-scene act-${kind}`
+  sceneElement.setAttribute('aria-hidden', 'true')
+  sceneElement.innerHTML = scene
+
+  const text = document.createElement('div')
+  text.className = 'activity-text'
+  const titleElement = document.createElement('span')
+  titleElement.className = 'activity-title'
+  titleElement.textContent = title
+  const subElement = document.createElement('span')
+  subElement.className = 'activity-sub'
+  subElement.textContent = sub
+  text.append(titleElement, subElement)
+  pill.append(sceneElement, text)
+  activityDock.replaceChildren(pill)
+  activityDock.hidden = false
+  api.qaMark?.({ type: 'activity', kind, tool })
+  scheduleMeasure()
+}
+
 function render() {
   const visible = state.turns
     .filter((turn) => turn.user !== null || turn.assistant !== null)
@@ -246,14 +353,16 @@ function render() {
 }
 
 function reportHeight() {
-  if (thread.childElementCount === 0) {
+  const hasThread = thread.childElementCount > 0
+  const hasActivity = !activityDock.hidden && activityDock.childElementCount > 0
+  if (!hasThread && !hasActivity) {
     api.resizeClouds(0)
     return
   }
   const style = getComputedStyle(root)
   const top = Number.parseFloat(style.paddingTop) || 0
   const bottom = Number.parseFloat(style.paddingBottom) || 0
-  const height = Math.ceil(thread.getBoundingClientRect().height + top + bottom + 2)
+  const height = Math.ceil(content.getBoundingClientRect().height + top + bottom + 2)
   api.resizeClouds(height)
 }
 
@@ -283,6 +392,7 @@ function handleHello(event) {
     // A fresh DSH session started under a new identity. Old bubbles belong to
     // the previous session and should not be presented as current memory.
     clearConversation()
+    clearActivity()
   }
   state.sessionId = nextSession
   render()
@@ -294,6 +404,10 @@ function handleBridgeEvent(event) {
 
   if (event.type === 'hello') {
     handleHello(event)
+    return
+  }
+  if (event.type === 'activity') {
+    showActivity(event)
     return
   }
 
@@ -323,6 +437,9 @@ function handleBridgeEvent(event) {
     }
     case 'token': {
       if (turnId === null || typeof event.attemptId !== 'string' || typeof event.text !== 'string') return
+      // Once words are arriving, the reply cloud is the show. A later tool or
+      // analysis step sends a fresh activity event and the work bubble returns.
+      clearActivity()
       const turn = ensureTurn(turnId)
       const assistant = ensureAssistant(turn)
       const before = assistant.attempts.get(event.attemptId) ?? ''
@@ -349,6 +466,7 @@ function handleBridgeEvent(event) {
     }
     case 'assistant_error': {
       if (turnId === null) return
+      clearActivity()
       const turn = ensureTurn(turnId)
       const assistant = ensureAssistant(turn)
       assistant.error = describeError(event.message ?? event.error)
@@ -359,6 +477,7 @@ function handleBridgeEvent(event) {
     }
     case 'assistant_done': {
       if (turnId === null) return
+      clearActivity()
       const turn = ensureTurn(turnId)
       const assistant = ensureAssistant(turn)
       const streamed = assistantText(assistant)
@@ -409,6 +528,7 @@ function handleUserMessage(message) {
 }
 
 function markInterrupted() {
+  clearActivity()
   let changed = false
   for (const turn of state.turns) {
     const assistant = turn.assistant
@@ -436,7 +556,7 @@ function boot() {
     if (status.status !== 'connected') markInterrupted()
   })
 
-  new ResizeObserver(scheduleMeasure).observe(thread)
+  new ResizeObserver(scheduleMeasure).observe(content)
   window.addEventListener('resize', scheduleMeasure)
   if (document.fonts !== undefined && typeof document.fonts.ready?.then === 'function') {
     document.fonts.ready.then(scheduleMeasure).catch(() => {})

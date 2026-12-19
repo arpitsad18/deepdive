@@ -30,4 +30,7 @@ contextBridge.exposeInMainWorld('deepdive', {
 
   // Clouds window.
   resizeClouds: (height) => ipcRenderer.send('cloud:resize', height),
+
+  // Ink window.
+  onInk: (callback) => subscribe('ink:update', callback),
 })

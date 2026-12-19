@@ -57,11 +57,19 @@ if (!gotLock) {
 let petWindow
 /** @type {BrowserWindow | undefined} */
 let cloudWindow
+/** @type {BrowserWindow | undefined} */
+let inkWindow
 let cursorTimer
 let bridgeReconnectTimer
 let reconnecting = false
 let quitting = false
 let lastCloudHeight = 0
+let inkHasContent = false
+/** @type {{pet: boolean, cloud: boolean, ink: boolean} | null} */
+let captureHiddenState = null
+let captureRestoreTimer
+let lastRestingPointer = null
+const pointerStill = { x: null, y: null, since: 0 }
 let lastBridgeStatus = { status: 'connecting', sessionId: null, model: null, error: null }
 
 const bridgeState = {
@@ -140,11 +148,174 @@ function placeCloud(height) {
   }
   const y = Math.max(l.work.y + 10, l.petY - CLOUD_OVERLAP - clamped)
   cloudWindow.setBounds({ x: l.cloudX, y, width: l.cloudWidth, height: clamped }, false)
-  if (!cloudWindow.isVisible()) cloudWindow.showInactive()
+  // A height report can arrive while the overlay is hidden for a screen
+  // capture (for example when the activity bubble changes). Never let a
+  // resize bring the cloud window back into the screenshot mid-capture.
+  if (captureHiddenState === null && !cloudWindow.isVisible()) cloudWindow.showInactive()
+}
+
+function pointInBounds(point, bounds) {
+  return point.x >= bounds.x && point.x < bounds.x + bounds.width
+    && point.y >= bounds.y && point.y < bounds.y + bounds.height
+}
+
+function raiseOverlaysAboveInk() {
+  for (const window of [petWindow, cloudWindow]) {
+    if (window === undefined || window.isDestroyed() || !window.isVisible()) continue
+    try { window.moveTop() } catch { /* platform optional; always-on-top is the fallback */ }
+  }
+}
+
+function placeInk() {
+  if (inkWindow === undefined || inkWindow.isDestroyed()) return
+  const bounds = screen.getPrimaryDisplay().bounds
+  inkWindow.setBounds({ x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }, false)
+}
+
+function showInkWindow() {
+  if (inkWindow === undefined || inkWindow.isDestroyed()) return
+  if (!inkWindow.isVisible()) {
+    inkWindow.setBounds(screen.getPrimaryDisplay().bounds, false)
+    inkWindow.showInactive()
+  }
+  inkWindow.setIgnoreMouseEvents(true)
+  raiseOverlaysAboveInk()
+}
+
+function clearInk() {
+  if (inkWindow === undefined || inkWindow.isDestroyed()) return
+  if (!inkHasContent && !inkWindow.isVisible()) return
+  inkHasContent = false
+  inkWindow.webContents.send('ink:update', { type: 'clear' })
+  if (inkWindow.isVisible()) inkWindow.hide()
+}
+
+function handleAnnotation(event) {
+  if (inkWindow === undefined || inkWindow.isDestroyed()) return
+  const mode = event.mode === 'add' ? 'add' : event.mode === 'clear' ? 'clear' : 'replace'
+  if (mode === 'clear') {
+    clearInk()
+    return
+  }
+  const annotations = Array.isArray(event.annotations) ? event.annotations : []
+  if (mode === 'replace') inkHasContent = annotations.length > 0
+  else if (annotations.length > 0) inkHasContent = true
+  showInkWindow()
+  inkWindow.webContents.send('ink:update', {
+    type: 'annotate',
+    mode,
+    annotations,
+    sourceWidth: Number.isFinite(event.sourceWidth) ? event.sourceWidth : 0,
+    sourceHeight: Number.isFinite(event.sourceHeight) ? event.sourceHeight : 0,
+  })
+}
+
+function ackCaptureReady(id) {
+  const descriptor = readDescriptor()
+  if (descriptor === undefined) return
+  void requestJson(descriptor.port, descriptor.token, '/capture-ready', { id }).catch(() => {})
+}
+
+function hideOverlayForCapture(id) {
+  if (captureHiddenState === null) {
+    captureHiddenState = {
+      pet: petWindow !== undefined && !petWindow.isDestroyed() && petWindow.isVisible(),
+      cloud: cloudWindow !== undefined && !cloudWindow.isDestroyed() && cloudWindow.isVisible(),
+      ink: inkWindow !== undefined && !inkWindow.isDestroyed() && inkWindow.isVisible(),
+    }
+    if (captureHiddenState.pet) petWindow.hide()
+    if (captureHiddenState.cloud) cloudWindow.hide()
+    if (captureHiddenState.ink) inkWindow.hide()
+    if (process.env.DEEPDIVE_QA === '1') {
+      console.log(`[qa ${Date.now() % 100000}] capture hide pet=${captureHiddenState.pet} cloud=${captureHiddenState.cloud} ink=${captureHiddenState.ink}`)
+    }
+    clearTimeout(captureRestoreTimer)
+    // Safety net: if the bridge dies mid-capture, never leave the overlay hidden.
+    captureRestoreTimer = setTimeout(() => { restoreOverlayAfterCapture() }, 15_000)
+  }
+  ackCaptureReady(id)
+}
+
+function restoreOverlayAfterCapture() {
+  if (captureHiddenState === null) return
+  clearTimeout(captureRestoreTimer)
+  const hidden = captureHiddenState
+  captureHiddenState = null
+  if (hidden.pet && petWindow !== undefined && !petWindow.isDestroyed()) petWindow.showInactive()
+  if (cloudWindow !== undefined && !cloudWindow.isDestroyed()) {
+    // Use the latest measured height, since activity/resize reports may have
+    // arrived while the window was hidden. lastCloudHeight > 0 means the cloud
+    // window has content that should be visible.
+    if (lastCloudHeight > 0) placeCloud(lastCloudHeight)
+  }
+  if (hidden.ink && inkWindow !== undefined && !inkWindow.isDestroyed()) inkWindow.showInactive()
+  if (hidden.ink) raiseOverlaysAboveInk()
+  if (process.env.DEEPDIVE_QA === '1') {
+    console.log(`[qa ${Date.now() % 100000}] capture show pet=${hidden.pet} cloud=${hidden.cloud} ink=${hidden.ink}`)
+  }
+}
+
+function trackPointerRest(point) {
+  const now = Date.now()
+  if (pointerStill.x === null || Math.abs(point.x - pointerStill.x) > 3 || Math.abs(point.y - pointerStill.y) > 3) {
+    pointerStill.x = point.x
+    pointerStill.y = point.y
+    pointerStill.since = now
+    return
+  }
+  if (now - pointerStill.since < 350) return
+  const overPet = petWindow !== undefined && !petWindow.isDestroyed() && petWindow.isVisible()
+    && pointInBounds(point, petWindow.getBounds())
+  const overCloud = cloudWindow !== undefined && !cloudWindow.isDestroyed() && cloudWindow.isVisible()
+    && pointInBounds(point, cloudWindow.getBounds())
+  if (overPet || overCloud) return
+  lastRestingPointer = { x: point.x, y: point.y, at: now }
+}
+
+function createInkWindow() {
+  const bounds = screen.getPrimaryDisplay().bounds
+  inkWindow = new BrowserWindow({
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    show: false,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
+    resizable: false,
+    fullscreenable: false,
+    maximizable: false,
+    minimizable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    focusable: false,
+    title: 'DeepDive Ink',
+    webPreferences: {
+      preload: join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      backgroundThrottling: false,
+      spellcheck: false,
+    },
+  })
+  inkWindow.setMenu(null)
+  inkWindow.setAlwaysOnTop(true, 'screen-saver')
+  inkWindow.setIgnoreMouseEvents(true)
+  try { inkWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }) } catch { /* platform optional */ }
+  inkWindow.on('closed', () => { if (!quitting) void quitApplication() })
+  inkWindow.on('unresponsive', () => console.warn('[overlay] ink window became unresponsive'))
+  inkWindow.webContents.on('did-finish-load', () => {
+    if (inkWindow !== undefined && !inkWindow.isDestroyed()) inkWindow.setIgnoreMouseEvents(true)
+  })
 }
 
 function createWindows() {
   const l = layout()
+
+  createInkWindow()
 
   petWindow = new BrowserWindow({
     width: PET_WIDTH,
@@ -220,10 +391,11 @@ function createWindows() {
 }
 
 async function loadWindows() {
-  if (petWindow === undefined || cloudWindow === undefined) return
+  if (petWindow === undefined || cloudWindow === undefined || inkWindow === undefined) return
   await Promise.all([
     petWindow.loadFile(join(__dirname, 'src', 'pet', 'index.html')),
     cloudWindow.loadFile(join(__dirname, 'src', 'clouds', 'index.html')),
+    inkWindow.loadFile(join(__dirname, 'src', 'ink', 'index.html')),
   ])
   if (petWindow.isDestroyed()) return
   petWindow.showInactive()
@@ -255,6 +427,15 @@ function handleBridgeEvent(event) {
     updateBridgeStatus('connected')
   } else if (event.type === 'error' && event.fatal === true) {
     console.warn(`[overlay] bridge error: ${event.message}`)
+  } else if (event.type === 'annotate') {
+    handleAnnotation(event)
+    return
+  } else if (event.type === 'capture_hide') {
+    hideOverlayForCapture(typeof event.id === 'string' ? event.id : '')
+    return
+  } else if (event.type === 'capture_show') {
+    restoreOverlayAfterCapture()
+    return
   }
   sendToAll('bridge:event', event)
 }
@@ -385,10 +566,17 @@ async function sendMessage(text) {
     return { ok: false, error: 'DeepDive is still waking up. Is DeepSeek Harness running?' }
   }
   try {
-    const response = await requestJson(descriptor.port, descriptor.token, '/message', { text })
+    const pointer = lastRestingPointer !== null && Date.now() - lastRestingPointer.at <= 60_000
+      ? { x: lastRestingPointer.x, y: lastRestingPointer.y, at: lastRestingPointer.at }
+      : undefined
+    const payload = pointer === undefined ? { text } : { text, pointer }
+    const response = await requestJson(descriptor.port, descriptor.token, '/message', payload)
     if (response.status !== 202 || response.body?.ok !== true || typeof response.body.id !== 'string') {
       return { ok: false, error: response.body?.error || `The bridge refused the message (HTTP ${response.status}).` }
     }
+    // A new request starts a new visual thought; old guidance from the previous
+    // exchange is stale the moment the user sends it.
+    clearInk()
     const userMessage = { id: response.body.id, text, ts: Date.now() }
     if (cloudWindow !== undefined && !cloudWindow.isDestroyed()) {
       cloudWindow.webContents.send('bridge:user', userMessage)
@@ -412,6 +600,7 @@ async function cancelResponse() {
 
 function focusPet() {
   if (petWindow === undefined || petWindow.isDestroyed()) return false
+  if (captureHiddenState !== null) return false
   if (!petWindow.isVisible()) petWindow.show()
   petWindow.focus()
   petWindow.webContents.focus()
@@ -454,6 +643,10 @@ function installQaCapture() {
           const cloudImage = await cloudWindow.webContents.capturePage()
           writeFileSync(join(dir, 'cloud.png'), cloudImage.toPNG())
         }
+        if (inkWindow !== undefined && !inkWindow.isDestroyed() && inkWindow.isVisible()) {
+          const inkImage = await inkWindow.webContents.capturePage()
+          writeFileSync(join(dir, 'ink.png'), inkImage.toPNG())
+        }
         console.log(`[qa] captured window images to ${dir}`)
       } catch (error) {
         console.error('[qa] window capture failed:', error)
@@ -471,17 +664,67 @@ function installQaCapture() {
       console.error('[qa] cursor probe failed:', error)
     }
   })
-  console.log('[qa] SIGUSR1 window capture / SIGUSR2 cursor probe armed')
+  // Extra QA signals ride on ordinary Unix signals because Linux has only two
+  // USR signals. They are installed only when DEEPDIVE_QA=1, and only the
+  // development helper ever sends them.
+  process.on('SIGHUP', () => {
+    const bounds = screen.getPrimaryDisplay().bounds
+    const w = bounds.width
+    const h = bounds.height
+    handleAnnotation({
+      mode: 'replace',
+      sourceWidth: w,
+      sourceHeight: h,
+      annotations: [
+        { kind: 'circle', x: Math.round(w * 0.36), y: Math.round(h * 0.3), radius: 110 },
+        { kind: 'box', x: Math.round(w * 0.5), y: Math.round(h * 0.2), width: 390, height: 86 },
+        { kind: 'underline', x: Math.round(w * 0.5), y: Math.round(h * 0.36), width: 360 },
+        { kind: 'arrow', x: Math.round(w * 0.7), y: Math.round(h * 0.68), toX: Math.round(w * 0.58), toY: Math.round(h * 0.43) },
+        { kind: 'label', x: Math.round(w * 0.53), y: Math.round(h * 0.11), text: 'Look here' },
+        { kind: 'step', x: Math.round(w * 0.23), y: Math.round(h * 0.6), text: 'Open the menu' },
+        { kind: 'step', x: Math.round(w * 0.23), y: Math.round(h * 0.68), text: 'Choose Settings' },
+        // Layering probes: these two sit under the whale/cloud corner, so the
+        // QA frame shows whether the ink layer stays below the reading layer.
+        { kind: 'circle', x: Math.round(w * 0.88), y: Math.round(h * 0.78), radius: 180 },
+        { kind: 'label', x: Math.round(w * 0.79), y: Math.round(h * 0.42), text: 'Ink below clouds?' },
+      ],
+    })
+    console.log('[qa] sample ink drawn')
+  })
+  process.on('SIGURG', () => { clearInk(); console.log('[qa] ink cleared') })
+  const samples = [
+    { kind: 'thinking' },
+    { kind: 'analysis' },
+    { kind: 'tool', tool: 'bash' },
+    { kind: 'web_search' },
+    { kind: 'fetch' },
+    { kind: 'team', count: 2 },
+  ]
+  let sampleIndex = 0
+  process.on('SIGWINCH', () => {
+    if (sampleIndex >= samples.length) {
+      sendToAll('bridge:event', { type: 'activity', turnId: 'qa', kind: 'idle' })
+      sampleIndex = 0
+      console.log('[qa] activity sample idle')
+      return
+    }
+    const sample = samples[sampleIndex]
+    sampleIndex += 1
+    sendToAll('bridge:event', { type: 'activity', turnId: 'qa', ...sample })
+    console.log(`[qa] activity sample ${sample.kind}`)
+  })
+  console.log('[qa] SIGUSR1 capture / SIGUSR2 cursor / SIGHUP sample ink / SIGWINCH activity samples / SIGURG clear ink armed')
 }
 
 async function quitApplication() {
   if (quitting) return
   quitting = true
   clearTimeout(bridgeReconnectTimer)
+  clearTimeout(captureRestoreTimer)
   clearInterval(cursorTimer)
   try { bridgeState.request?.destroy() } catch { /* already closed */ }
   bridgeState.request = undefined
-  for (const window of [cloudWindow, petWindow]) {
+  for (const window of [inkWindow, cloudWindow, petWindow]) {
     if (window !== undefined && !window.isDestroyed()) {
       try { window.destroy() } catch { /* already gone */ }
     }
@@ -521,13 +764,16 @@ if (gotLock) {
     createWindows()
     await loadWindows()
     placePet()
+    placeInk()
     installQaCapture()
     sendToAll('bridge:status', lastBridgeStatus)
     connectBridge()
 
     cursorTimer = setInterval(() => {
-      if (petWindow === undefined || petWindow.isDestroyed() || !petWindow.isVisible()) return
+      if (captureHiddenState !== null) return
       const point = screen.getCursorScreenPoint()
+      trackPointerRest(point)
+      if (petWindow === undefined || petWindow.isDestroyed() || !petWindow.isVisible()) return
       const bounds = petWindow.getBounds()
       petWindow.webContents.send('cursor', {
         x: point.x - bounds.x,
@@ -537,18 +783,14 @@ if (gotLock) {
       })
     }, 60)
 
-    screen.on('display-metrics-changed', () => {
+    const refreshDisplays = () => {
       placePet()
+      placeInk()
       if (lastCloudHeight > 0) placeCloud(lastCloudHeight)
-    })
-    screen.on('display-added', () => {
-      placePet()
-      if (lastCloudHeight > 0) placeCloud(lastCloudHeight)
-    })
-    screen.on('display-removed', () => {
-      placePet()
-      if (lastCloudHeight > 0) placeCloud(lastCloudHeight)
-    })
+    }
+    screen.on('display-metrics-changed', refreshDisplays)
+    screen.on('display-added', refreshDisplays)
+    screen.on('display-removed', refreshDisplays)
   })
 
   app.on('before-quit', () => {

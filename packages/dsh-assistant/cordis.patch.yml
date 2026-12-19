@@ -1,6 +1,62 @@
 # DeepDive companion — local bridge between a persistent DSH Assistant session
-# and the DeepDive desktop overlay.
+# and the DeepDive desktop overlay, plus a small personal-assistant agent preset
+# with web, file/shell, and helper-agent tools.
 - insert:
     - id: deepdive-assistant
       name: '@local/deepdive-assistant'
       config: {}
+    - id: preset-deepdive
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: deepdive
+        name: DeepDive Companion
+        description: Personal desktop-assistant toolkit — web search and fetch, files and shell, and helper agents, with DeepDive's screen tools added by the bridge.
+        order: 2
+        plugins:
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+                config:
+                  interrupt: false
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  modelSelection: true
+                  modelDiscovery: true
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: fork
+                  toolName: subagent_fork
+              - id: workflow-ptc
+                name: '@deepseek-ai/dsh-workflow-ptc'
+                config:
+                  provider: spawn
+              - id: tool-workflow
+                name: '@deepseek-ai/dsh-tool-workflow'

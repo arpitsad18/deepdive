@@ -14,6 +14,15 @@
   background: transparent;
 }
 
+.content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: 10px;
+}
+
 .thread {
   position: relative;
   z-index: 1;
@@ -172,6 +181,238 @@
   animation-delay: 0.28s;
 }
 
+/* Work bubble: one small animated scene between the latest cloud and the whale. */
+.activity-dock {
+  display: flex;
+  align-self: flex-start;
+  width: 100%;
+  min-height: 0;
+}
+
+.activity-dock[hidden] {
+  display: none;
+}
+
+.activity-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  padding: 6px 14px 6px 7px;
+  border: 1px solid rgba(77, 107, 254, 0.12);
+  border-radius: 22px;
+  background: linear-gradient(180deg, #ffffff 0%, #fbfcff 100%);
+  box-shadow:
+    0 12px 22px -18px rgba(23, 37, 98, 0.42),
+    0 2px 4px rgba(23, 37, 98, 0.05);
+  color: var(--dd-ink);
+  animation: activity-in 320ms var(--dd-ease-spring);
+}
+
+.activity-scene {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #eef2ff;
+}
+
+.activity-scene svg {
+  display: block;
+  width: 30px;
+  height: 30px;
+  overflow: visible;
+}
+
+.activity-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.activity-title {
+  color: var(--dd-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.004em;
+  white-space: nowrap;
+}
+
+.activity-sub {
+  color: #6b7897;
+  font-size: 10.5px;
+  font-weight: 450;
+  line-height: 1.25;
+  letter-spacing: 0.005em;
+  overflow-wrap: anywhere;
+}
+
+/* Thinking: three soft dots breathing out of phase. */
+.act-thinking .th-dot {
+  fill: var(--dd-blue);
+  animation: act-dot 1.25s ease-in-out infinite;
+}
+
+.act-thinking .th-dot--b { animation-delay: 0.14s; }
+.act-thinking .th-dot--c { animation-delay: 0.28s; }
+
+/* Analysis: a little note card with a blue scan band. */
+.act-analysis .an-scan {
+  animation: act-scan 1.9s ease-in-out infinite;
+}
+
+.act-analysis .an-node {
+  fill: var(--dd-blue);
+  animation: act-node 1.9s ease-in-out infinite;
+}
+
+.act-analysis .an-node--b { animation-delay: 0.45s; }
+
+/* Tool: a gear that keeps turning. */
+.act-tool .tool-gear {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: act-gear 3s linear infinite;
+}
+
+.act-tool .tool-spark {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: act-twinkle 1.8s ease-in-out infinite;
+}
+
+/* Web search: a magnifier panning over small result pips. */
+.act-web_search .search-glass {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: act-search 2s ease-in-out infinite;
+}
+
+.act-web_search .search-pip {
+  animation: act-pip 1.7s ease-in-out infinite;
+}
+
+.act-web_search .search-pip--b { animation-delay: 0.22s; }
+.act-web_search .search-pip--c { animation-delay: 0.44s; }
+
+/* Fetch: a page and arrow dropping into a tray. */
+.act-fetch .fetch-page {
+  animation: act-fetch-page 1.55s ease-in-out infinite;
+}
+
+.act-fetch .fetch-arrow {
+  animation: act-fetch-arrow 1.55s ease-in-out infinite;
+}
+
+.act-fetch .fetch-tray {
+  animation: act-fetch-tray 1.55s ease-in-out infinite;
+}
+
+.act-fetch .fetch-pip {
+  animation: act-pip 1.9s ease-in-out infinite;
+}
+
+/* Team: two little whales bobbing in alternating rhythm. */
+.act-team .team-whale {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.act-team .team-whale--back {
+  animation: act-team-back 2.1s ease-in-out infinite;
+}
+
+.act-team .team-whale--front {
+  animation: act-team-front 2.1s ease-in-out infinite;
+}
+
+.act-team .team-dot {
+  animation: act-pip 1.8s ease-in-out infinite;
+}
+
+.act-team .team-dot--b { animation-delay: 0.35s; }
+
+@keyframes activity-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes act-dot {
+  0%, 70%, 100% {
+    opacity: 0.36;
+    transform: translateY(0);
+  }
+  35% {
+    opacity: 1;
+    transform: translateY(-2.4px);
+  }
+}
+
+@keyframes act-scan {
+  0%, 100% { transform: translateY(0); opacity: 0.55; }
+  45%, 55% { transform: translateY(15px); opacity: 1; }
+}
+
+@keyframes act-node {
+  0%, 100% { opacity: 0.4; transform: scale(0.85); transform-box: fill-box; transform-origin: center; }
+  50% { opacity: 1; transform: scale(1.1); transform-box: fill-box; transform-origin: center; }
+}
+
+@keyframes act-gear {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes act-twinkle {
+  0%, 100% { opacity: 0.35; transform: scale(0.75) rotate(0deg); }
+  50% { opacity: 1; transform: scale(1.05) rotate(20deg); }
+}
+
+@keyframes act-search {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); }
+  50% { transform: translate(-2.4px, 1.2px) rotate(-7deg); }
+}
+
+@keyframes act-pip {
+  0%, 100% { opacity: 0.3; transform: scale(0.8); transform-box: fill-box; transform-origin: center; }
+  50% { opacity: 1; transform: scale(1.15); transform-box: fill-box; transform-origin: center; }
+}
+
+@keyframes act-fetch-page {
+  0%, 100% { transform: translateY(-2px); }
+  50% { transform: translateY(2.4px); }
+}
+
+@keyframes act-fetch-arrow {
+  0%, 100% { transform: translateY(-1px); opacity: 0.55; }
+  50% { transform: translateY(2.4px); opacity: 1; }
+}
+
+@keyframes act-fetch-tray {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(1.2px); }
+}
+
+@keyframes act-team-back {
+  0%, 100% { transform: translateY(0.8px); }
+  50% { transform: translateY(-1.4px); }
+}
+
+@keyframes act-team-front {
+  0%, 100% { transform: translateY(-1.2px); }
+  50% { transform: translateY(0.8px); }
+}
+
 .caret {
   display: inline-block;
   width: 2px;
@@ -255,5 +496,10 @@
   .caret {
     animation: none;
     opacity: 1;
+  }
+
+  .activity-pill,
+  .activity-scene svg * {
+    animation: none !important;
   }
 }
