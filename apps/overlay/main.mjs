@@ -598,6 +598,41 @@ async function cancelResponse() {
   }
 }
 
+async function getControlOptions() {
+  const descriptor = readDescriptor()
+  if (descriptor === undefined) {
+    return { ok: false, error: 'DeepDive is still waking up. Is DeepSeek Harness running?' }
+  }
+  try {
+    const response = await requestJson(descriptor.port, descriptor.token, '/models', undefined, 25_000)
+    if (response.status !== 200 || response.body?.ok !== true) {
+      return { ok: false, error: response.body?.error || `The bridge refused the model list (HTTP ${response.status}).` }
+    }
+    return response.body
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+async function setAssistantSelection(selection) {
+  const descriptor = readDescriptor()
+  if (descriptor === undefined) {
+    return { ok: false, error: 'DeepDive is still waking up. Is DeepSeek Harness running?' }
+  }
+  if (selection === null || typeof selection !== 'object' || Array.isArray(selection)) {
+    return { ok: false, error: 'A model selection is required.' }
+  }
+  try {
+    const response = await requestJson(descriptor.port, descriptor.token, '/selection', selection, 25_000)
+    if (response.status !== 200 || response.body?.ok !== true) {
+      return { ok: false, error: response.body?.error || `The bridge refused that model selection (HTTP ${response.status}).` }
+    }
+    return response.body
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
 function focusPet() {
   if (petWindow === undefined || petWindow.isDestroyed()) return false
   if (captureHiddenState !== null) return false
@@ -749,6 +784,8 @@ function registerIpc() {
     return sendMessage(text)
   })
   ipcMain.handle('bridge:cancel', async () => cancelResponse())
+  ipcMain.handle('controls:get', async () => getControlOptions())
+  ipcMain.handle('controls:set', async (_event, selection) => setAssistantSelection(selection))
   ipcMain.on('cloud:resize', (_event, height) => {
     placeCloud(typeof height === 'number' ? height : 0)
   })

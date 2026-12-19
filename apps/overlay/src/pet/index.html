@@ -29,10 +29,49 @@
               autocapitalize="sentences"
               spellcheck="false"
             ></textarea>
-            <span class="key-hint" aria-hidden="true">↵</span>
+            <button
+              id="stopButton"
+              class="cloud-icon-button cloud-icon-button--stop"
+              type="button"
+              aria-label="Stop response"
+              title="Stop response"
+              hidden
+            ><span class="stop-glyph" aria-hidden="true"></span></button>
+            <span id="enterHint" class="key-hint" aria-hidden="true">↵</span>
+            <button
+              id="settingsButton"
+              class="cloud-icon-button"
+              type="button"
+              aria-label="Model and reasoning effort"
+              title="Model &amp; effort"
+              aria-expanded="false"
+              aria-controls="settingsPanel"
+            ><svg class="cloud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M4 12h3M11 12h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="15" cy="7" r="2.1" fill="currentColor"/><circle cx="9" cy="17" r="2.1" fill="currentColor"/><circle cx="9" cy="12" r="2.1" fill="currentColor"/></svg></button>
           </div>
         </div>
         <p id="inputError" class="input-error" role="status" aria-live="polite"></p>
+      </section>
+
+      <section id="settingsPanel" class="settings-panel" aria-label="Assistant settings" hidden>
+        <header class="settings-panel__head">
+          <div>
+            <h2 class="settings-panel__title">Model &amp; effort</h2>
+            <p class="settings-panel__sub">DeepDive only</p>
+          </div>
+          <button id="settingsClose" class="settings-close" type="button" aria-label="Close settings" title="Close">&times;</button>
+        </header>
+        <div class="settings-section">
+          <label class="settings-label" for="modelSelect">Model</label>
+          <div class="settings-select-wrap">
+            <select id="modelSelect" class="settings-select" aria-label="Model"></select>
+            <svg class="settings-select__chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 6.2 8 10l4-3.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+        </div>
+        <div class="settings-section">
+          <p class="settings-label">Reasoning effort</p>
+          <div id="effortOptions" class="settings-efforts" role="radiogroup" aria-label="Reasoning effort"></div>
+        </div>
+        <p id="settingsNote" class="settings-note" role="status" aria-live="polite"></p>
       </section>
 
       <div id="petHit" class="pet-hit" role="button" tabindex="0" aria-label="DeepDive whale. Hover to talk.">

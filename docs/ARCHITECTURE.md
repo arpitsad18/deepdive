@@ -1,4 +1,4 @@
-# Architecture (v0.2.1 — personal assistant, screen guidance, visible sessions)
+# Architecture (v0.3.0 — personal assistant, screen guidance, visible sessions, model controls)
 
 DeepDive is three cooperating pieces on one machine: a Host bundle inside DeepSeek Harness, and an Electron overlay with three windows.
 
@@ -11,17 +11,20 @@ DeepDive is three cooperating pieces on one machine: a Host bundle inside DeepSe
 │    · subagent / subagent_fork / workflow · file-reference tools                        │
 │    + DeepDive's scoped look_at_screen / annotate_screen                               │
 │                                                                                       │
-│  persistent Assistant session (deepseek-flash via the active DSH account)             │
-│    + reasoning effort "off" for this agent; companion persona "deepdive:companion"    │
+│  persistent Assistant session (route selectable in the overlay; default              │
+│    deepseek-flash via the active DSH account, reasoning off)                          │
+│    + companion persona "deepdive:companion"; model/effort in selection.json            │
 │    + registered in Harness workspace "DeepDive" so it appears in the session list      │
 │    + durable session log and screenshot attachments owned by Harness                  │
 │                                                                                       │
 │  authenticated loopback bridge                                                        │
 │    GET  /events   SSE: hello, ready, status, assistant_begin, attempt_start,          │
 │                   token, attempt_end, activity, annotate, capture_hide/show, ...      │
+│    GET  /models   live catalog: providers → models → supported reasoning efforts      │
+│    POST /selection validate + apply + persist DeepDive's model/effort choice          │
 │    POST /message  queue a prompt (+ optional resting-pointer hint)                    │
 │    POST /capture-ready  overlay acknowledges windows hidden                           │
-│    POST /cancel   stop the active reply (no visible control yet)                      │
+│    POST /cancel   stop the active reply, clear the queue (overlay Stop button)        │
 │    GET  /health                                                                       │
 │                                                                                       │
 │  tools: capture-screen.py → GNOME compositor screencast → PNG → attachment            │
@@ -66,9 +69,18 @@ The session header records `agentPreset: "deepdive"`. A new agent scope is not c
 
 `session.json` stores `{ sessionId, agentPreset }`. A session created before the preset existed (or under a different preset) cannot gain the preset tools in place, so the bridge writes a fresh session id and logs one migration line; the old session stays in Harness history. That is why the pre-preset upgrade starts a fresh context; later updates keep the session.
 
-### Model selection: reasoning off
+### Model and effort selection
 
-The profile's default model currently carries `reasoningEffort: "max"`. The bridge does not inherit it: `readSelection()` builds `{ provider, model, reasoningEffort }` from the current default route and forces `reasoningEffort: "off"` (DeepSeek's account route accepts `off`, `low`, `high`, `max`). An optional `reasoningEffort` value in the bundle config can override this if desired. `ensureAgent()` passes the selection in `agentOptions` and additionally calls `agent.model.select(selection)` after create/resume, so a resumed session takes the bridge route too. This applies only to the bridge's Assistant agent; the user's other Harness sessions keep their own effort.
+The bridge owns a per-assistant selection, not a global setting. On first run `loadInitialSelection()` builds `{ provider, model, reasoningEffort }` from the profile's current default route with `reasoningEffort: "off"` (the profile default is currently `max`; DeepSeek's account route accepts `off`, `low`, `high`, `max`). Bundle config values (`provider`, `model`, `reasoningEffort`) can seed those defaults. Once the user picks something in the overlay, the choice lives in `~/.config/deepdive/selection.json` and takes precedence; deleting that file returns to the profile route with reasoning off. `ensureAgent()` passes the selection in `agentOptions` and calls `agent.model.select(selection)` after create/resume. `POST /selection` applies the same call immediately while the assistant is idle.
+
+The available options are discovered from the live Harness Host services, not hardcoded:
+
+- `llm.listProviders()` gives provider ids/names; `llm.listModels(provider)` gives each provider's catalog. Providers that throw or list no models are skipped, and the current provider's group is sorted first. Models carry id, display name, and optional description.
+- `llm.resolveModelInfo(provider, id)` supplies the supported reasoning efforts: each `{id, name}` and the optional default. Effort sets differ by model and provider (DeepSeek Account offers Off/Low/High/Max; other providers may offer subsets such as Low/High/Max or their own ids). The sheet only ever renders those supported choices.
+- `POST /selection` requires that provider/model be present in that catalog and that `reasoningEffort`, when the model supports reasoning, is one of the offered ids. It refuses malformed ids and unsupported efforts with a 400 and a readable message. A model without reasoning metadata gets no effort field. `GET /models` re-validates the stored selection; if a previously chosen model has disappeared, it picks a listed fallback and persists it.
+- A selection change is refused with 409 while `bridge.busy`; the sheet disables its controls while the pet's thinking/replying state is active. This avoids half-applying a route mid-turn. If the selection changed before a run starts, the next run uses it; `agent.model.select()` appends the normal `model/selection` event to the session.
+
+The catalog is advisory in the same way Harness's own picker is: it shows routes the active providers advertise and does not test-generate a model before offering it. The selection applies only to the bridge's Assistant agent; other Harness sessions keep their own route and effort. `GET /health` reports the live `model` and `reasoningEffort` for diagnostics.
 
 ### Sessions visible in Harness: the DeepDive workspace
 
@@ -144,6 +156,11 @@ Unchanged focus choreography from v0: hover shows the input; the first real poin
 
 Activity handling is layered on top as described above. Pet-state updates are event-driven; QA marks log hover/focus/activity transitions for tests. The whale's own state sheet and API live in [apps/overlay/src/mascot/README.md](../apps/overlay/src/mascot/README.md).
 
+Two inline controls live in the input-cloud body, beside the prompt:
+
+- **Stop** appears only while the pet's thinking/replying state is active, replacing the ↵ hint; it is hidden and re-enabled by `refreshControls()` from the same event-driven state machine. Clicking it calls main's `bridge:cancel`, which reaches the bridge's existing `/cancel` route. The bridge marks the current run cancelled, drops queued prompts and invokes `agent.cancel({ kind: 'user' })`; the resulting turn end/assistant_done events clear the busy state, the cloud shows the stopped note and the Stop control gives way to the ↵ hint again. This is a stop-generation control, not a quit control; Quit remains in the pet's right-click menu.
+- **Sliders** always opens/closes the **Model & effort** sheet inside the same pet window, directly under the input cloud (no new window, no click-through changes). The sheet is DOM/CSS in `src/pet`, uses a native `<select>` with `<optgroup>`s for the model list (the active profile exposes two providers here, one with 30 models, so a native list keeps the sheet compact) and custom per-model effort chips. It fetches `GET /models` through main on every open; `change` and chip clicks call `POST /selection` through main; busy/loading/saving/empty/error states disable the relevant controls and update the note. The selection lives in the bridge's `selection.json`, not localStorage. While the sheet is open, scheduled input hiding is suspended and the main window blur closes the sheet and input; Escape or × closes the sheet and returns focus to the prompt. The window stays focusable and no new always-on-top window is added; the sheet overlays the whale but the input cloud remains visible above it, including the Stop control.
+
 ## Protocol summary
 
 | Direction | Event | Purpose |
@@ -159,20 +176,23 @@ Activity handling is layered on top as described above. Pet-state updates are ev
 | server → client | `assistant_error` / `assistant_done` | Turn outcome |
 | server → client | `error` | Fatal bridge/agent startup notice |
 | client → main | `POST /message` | `{text, pointer?}` → `{ok, id}` |
+| client → main | `GET /models` | Provider → model → supported-effort catalog plus current selection |
+| client → main | `POST /selection` | `{provider, model, reasoningEffort?}` → validated selection; 400 invalid, 409 while busy |
 | main → server | `POST /capture-ready` | `{id}` acknowledgement that overlay windows are hidden |
-| client → server | `POST /cancel` | Abort active run, clear queue |
-| client → server | `GET /health` | Session/model/busy/agent-ready snapshot |
+| client → server | `POST /cancel` | Abort active run, clear queue (used by the Stop button) |
+| client → server | `GET /health` | Session/model/effort/busy/agent-ready snapshot |
 
 Main also emits local Electron IPC: `bridge:status`, `bridge:user`, `cursor`, `cloud:resize`, `ink:update`. The pet renderer ignores `bridge:user`; user notes are the cloud renderer's job.
 
 ## Local files and lifecycle
 
 - The bridge server starts inside a Cordis effect when the bundle loads and closes when it unloads. Cleanup removes the descriptor only if it still belongs to this launch, closes SSE clients, resolves capture waiters, removes subagent listeners, cancels any active turn, and disposes the agent handle it owns.
-- The preset is mounted during `setup`; if mounting fails the agent creation fails with a clear error rather than silently running without the promised tools. Reloading the bundle (Plugins → toggle off/on) starts a new agent epoch; sessions persist. When the bridge resumes or creates its session, it applies the reasoning-off model selection and ensures the session is attached to the DeepDive workspace.
+- The preset is mounted during `setup`; if mounting fails the agent creation fails with a clear error rather than silently running without the promised tools. Reloading the bundle (Plugins → toggle off/on) starts a new agent epoch; sessions persist. When the bridge resumes or creates its session, it applies the stored/default model selection and ensures the session is attached to the DeepDive workspace.
+- DeepDive's selected route is in `~/.config/deepdive/selection.json` (provider, model, optional reasoningEffort; written `0600`). It is separate from Harness's global default model and from the session log. `selection.json` missing or malformed returns to the profile defaults with reasoning off; a saved model that is no longer in the catalog is replaced by a fallback when the sheet (or `GET /models`) is next opened. The bridge host `/models` response is the persisted selection plus the live catalog groups; no credentials or tokens are included.
 - The overlay's `userData` holds renderer/window state only; cloud history is in memory. A session-id change still clears the in-memory conversation and activity; `session.json` migration to a new preset therefore starts the overlay with no clouds, while the new session is attached to the workspace.
 - The Harness workspace record is stored in Harness's own `workspace.json` (`~/.dsh/storages/workspace.json`) and written through `workspaceRegistry`, not edited by the overlay. Deleting the workspace directory or `session.json` does not delete the workspace registration or old session logs.
 - The overlay claims the single-instance lock, opens three windows, and quits when any window closes (right-click whale → Quit). The ink window is hidden until needed. On exit, timers and windows are cleaned up.
 
 ## Known limits
 
-No screen input control. No continuous screen stream. No long-term memory layer or recall injection. No voice. No portal/non-GNOME capture backend. No Wayland-native pointer hint. No robust multi-monitor/coordinate mapping: capture is full-desktop on the single primary display and ink maps onto the primary display. The custom preset has no compaction/context-management group yet, so very long sessions may eventually need a new Assistant session (delete `session.json` while Harness is stopped, or remove it and reload the bundle). The overlay keeps one persistent Assistant session at a time and has no session picker or reset button; the DeepDive workspace is where to browse durable conversations. Cloud replies fade after a fixed 30 s; there is no settings surface for that or for reasoning. The assistant's file/shell/helper tools run with no approval prompts. A GNOME/Electron launch can show an "app is ready" system notification; it is not generated by this code and can be dismissed.
+No screen input control. No continuous screen stream. No long-term memory layer or recall injection. No voice. No portal/non-GNOME capture backend. No Wayland-native pointer hint. No robust multi-monitor/coordinate mapping: capture is full-desktop on the single primary display and ink maps onto the primary display. The custom preset has no compaction/context-management group yet, so very long sessions may eventually need a new Assistant session (delete `session.json` while Harness is stopped, or remove it and reload the bundle). The overlay keeps one persistent Assistant session at a time and has no session picker or reset button; the DeepDive workspace is where to browse durable conversations. Cloud replies fade after a fixed 30 s; the sheet controls model/reasoning effort but not fade timing. The model sheet lists whichever routes the active Harness providers advertise; it does not test-generate them first, so a listed-but-unusable route (for example missing credentials or credit) can still fail at reply time. Stop cancels the active turn and clears queued prompts through `agent.cancel`; helper jobs or tools already running may settle afterward. The assistant's file/shell/helper tools run with no approval prompts. A GNOME/Electron launch can show an "app is ready" system notification; it is not generated by this code and can be dismissed.

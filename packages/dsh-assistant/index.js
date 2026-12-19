@@ -185,10 +185,12 @@ async function readBody(req) {
  */
 export function apply(ctx, config = {}) {
   const session = loadOrCreateSession()
+  const initialSelection = loadInitialSelection()
   const bridge = {
     stopped: false,
     sessionId: session.sessionId,
     agentPreset: AGENT_PRESET,
+    selection: { ...initialSelection },
     token: randomBytes(24).toString('hex'),
     port: undefined,
     server: undefined,
@@ -197,8 +199,8 @@ export function apply(ctx, config = {}) {
     agent: undefined,
     handle: undefined,
     agentPromise: undefined,
-    provider: config.provider || DEFAULT_PROVIDER,
-    model: config.model || DEFAULT_MODEL,
+    provider: initialSelection.provider,
+    model: initialSelection.model,
     queue: [],
     busy: false,
     current: undefined,
@@ -221,7 +223,12 @@ export function apply(ctx, config = {}) {
     for (const client of bridge.clients) writeEvent(client, event)
   }
 
-  function readSelection() {
+  function selectionFilePath() {
+    return join(configDir(), 'selection.json')
+  }
+
+  /** The profile's current route, with DeepDive's own safe default of no reasoning. */
+  function defaultSelection() {
     let current
     try {
       current = ctx.get('agentDefaultModel')?.currentSelection?.()
@@ -234,13 +241,39 @@ export function apply(ctx, config = {}) {
     const model = config.model
       || (current !== null && typeof current === 'object' && typeof current.model === 'string' && current.model !== '' ? current.model : undefined)
       || DEFAULT_MODEL
-    // The desktop companion answers quickly; it does not inherit the profile's
-    // reasoning effort (the current profile default is "max"). DeepSeek's
-    // account route accepts "off", "low", "high", and "max".
     const reasoningEffort = typeof config.reasoningEffort === 'string' && config.reasoningEffort !== ''
       ? config.reasoningEffort
       : 'off'
     return { provider, model, reasoningEffort }
+  }
+
+  function cleanStoredSelection(value) {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined
+    if (typeof value.provider !== 'string' || value.provider === '') return undefined
+    if (typeof value.model !== 'string' || value.model === '') return undefined
+    const selection = { provider: value.provider, model: value.model }
+    if (typeof value.reasoningEffort === 'string' && value.reasoningEffort !== '') {
+      selection.reasoningEffort = value.reasoningEffort
+    }
+    return selection
+  }
+
+  function loadInitialSelection() {
+    const saved = cleanStoredSelection(readJson(selectionFilePath(), undefined))
+    return saved ?? defaultSelection()
+  }
+
+  /** A copy of the selected DeepDive route; never hand out the mutable store. */
+  function readSelection() {
+    return { ...bridge.selection }
+  }
+
+  function persistSelection(selection) {
+    try {
+      writePrivateJson(selectionFilePath(), selection)
+    } catch (error) {
+      console.error(`${LOG} could not save the assistant selection:`, error)
+    }
   }
 
   /** Make sure a resumed or freshly created agent uses this bridge's route. */
@@ -251,6 +284,136 @@ export function apply(ctx, config = {}) {
       if (agent.model !== undefined && typeof agent.model.select === 'function') agent.model.select(selection)
     } catch (error) {
       console.error(`${LOG} could not apply the assistant model route:`, error)
+    }
+  }
+
+  function sameSelection(a, b) {
+    return a !== null && typeof a === 'object' && b !== null && typeof b === 'object'
+      && a.provider === b.provider && a.model === b.model
+      && (a.reasoningEffort ?? undefined) === (b.reasoningEffort ?? undefined)
+  }
+
+  /**
+   * Discover the model/effort choices the active Harness profile can offer.
+   * The LLM catalog is advisory and provider-discovered; providers that cannot
+   * list models or offer none are skipped. This is the same catalog the normal
+   * Harness model picker builds from, so DeepDive does not invent routes.
+   */
+  async function collectModelCatalog() {
+    const llm = ctx.get('llm')
+    if (llm === undefined || typeof llm.listProviders !== 'function' || typeof llm.listModels !== 'function') return []
+    let providers
+    try {
+      providers = llm.listProviders()
+    } catch (error) {
+      console.error(`${LOG} could not list model providers:`, error)
+      return []
+    }
+    if (!Array.isArray(providers)) return []
+    const groups = []
+    for (const provider of providers) {
+      if (provider === null || typeof provider !== 'object' || typeof provider.id !== 'string' || provider.id === '') continue
+      let models
+      try {
+        models = await llm.listModels(provider.id)
+      } catch {
+        continue
+      }
+      if (!Array.isArray(models) || models.length === 0) continue
+      const entries = []
+      for (const model of models) {
+        if (model === null || typeof model !== 'object' || typeof model.id !== 'string' || model.id === '') continue
+        let efforts = []
+        let defaultEffort
+        if (typeof llm.resolveModelInfo === 'function') {
+          try {
+            const info = await llm.resolveModelInfo(provider.id, model.id)
+            const reasoning = info?.reasoning
+            if (reasoning !== null && typeof reasoning === 'object' && Array.isArray(reasoning.efforts)) {
+              efforts = reasoning.efforts
+                .filter((effort) => effort !== null && typeof effort === 'object' && typeof effort.id === 'string' && effort.id !== '')
+                .map((effort) => ({
+                  id: effort.id,
+                  name: typeof effort.name === 'string' && effort.name !== '' ? effort.name : effort.id,
+                }))
+              if (typeof reasoning.defaultEffort === 'string' && reasoning.defaultEffort !== '') defaultEffort = reasoning.defaultEffort
+            }
+          } catch (error) {
+            console.error(`${LOG} could not resolve model info for ${provider.id}/${model.id}:`, error)
+          }
+        }
+        entries.push({
+          id: model.id,
+          name: typeof model.name === 'string' && model.name !== '' ? model.name : model.id,
+          ...(typeof model.description === 'string' && model.description !== '' ? { description: model.description } : {}),
+          efforts,
+          ...(defaultEffort === undefined ? {} : { defaultEffort }),
+        })
+      }
+      if (entries.length > 0) {
+        groups.push({
+          id: provider.id,
+          name: typeof provider.name === 'string' && provider.name !== '' ? provider.name : provider.id,
+          models: entries,
+        })
+      }
+    }
+    // Keep the provider the user is on at the top of the sheet.
+    groups.sort((a, b) => Number(b.id === bridge.selection.provider) - Number(a.id === bridge.selection.provider))
+    return groups
+  }
+
+  /** Validate a requested selection against the catalog and materialize it. */
+  function selectionFromCatalog(request, groups) {
+    if (groups.length === 0) throw new Error('No models are available from DeepSeek Harness right now.')
+    const providerId = typeof request?.provider === 'string' ? request.provider : ''
+    const modelId = typeof request?.model === 'string' ? request.model : ''
+    if (providerId === '' || modelId === '') throw new Error('provider and model are required.')
+    const group = groups.find((candidate) => candidate.id === providerId)
+    if (group === undefined) throw new Error(`The provider "${providerId}" is not available from DeepSeek Harness.`)
+    const model = group.models.find((candidate) => candidate.id === modelId)
+    if (model === undefined) throw new Error(`The model "${modelId}" is not offered by ${group.name}.`)
+    let reasoningEffort
+    if (model.efforts.length > 0) {
+      const requested = typeof request?.reasoningEffort === 'string' ? request.reasoningEffort : ''
+      reasoningEffort = requested
+        || (model.efforts.some((effort) => effort.id === 'off') ? 'off' : '')
+        || (model.defaultEffort !== undefined && model.efforts.some((effort) => effort.id === model.defaultEffort) ? model.defaultEffort : '')
+        || model.efforts[0].id
+      if (!model.efforts.some((effort) => effort.id === reasoningEffort)) {
+        throw new Error(`"${reasoningEffort}" is not a reasoning effort offered by ${model.name}.`)
+      }
+    }
+    return {
+      provider: group.id,
+      model: model.id,
+      ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+    }
+  }
+
+  /** Keep a stored selection usable after a model is removed from the catalog. */
+  function normalizeSavedSelection(selection, groups) {
+    if (groups.length === 0) return cleanStoredSelection(selection) ?? defaultSelection()
+    try {
+      return selectionFromCatalog(selection, groups)
+    } catch (error) {
+      console.error(`${LOG} the saved assistant selection is no longer available; choosing a fallback:`, error)
+      const group = groups.find((candidate) => candidate.id === selection?.provider) ?? groups[0]
+      const model = group.models.find((candidate) => candidate.id === selection?.model) ?? group.models[0]
+      let reasoningEffort
+      if (model.efforts.length > 0) {
+        const requested = typeof selection?.reasoningEffort === 'string' ? selection.reasoningEffort : ''
+        reasoningEffort = model.efforts.some((effort) => effort.id === requested)
+          ? requested
+          : (model.efforts.find((effort) => effort.id === 'off')?.id
+            ?? (model.defaultEffort !== undefined && model.efforts.some((effort) => effort.id === model.defaultEffort) ? model.defaultEffort : '')
+            ?? model.efforts[0].id)
+      }
+      return {
+        provider: group.id,
+        model: model.id,
+        ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+      }
     }
   }
 
@@ -880,10 +1043,56 @@ export function apply(ctx, config = {}) {
         version: BRIDGE_VERSION,
         sessionId: bridge.sessionId,
         model: bridge.model,
+        reasoningEffort: bridge.selection.reasoningEffort ?? null,
         busy: bridge.busy,
         agentReady: bridge.agent !== undefined,
         pid: process.pid,
       })
+      return
+    }
+
+    if (req.method === 'GET' && url.pathname === '/models') {
+      try {
+        const groups = await collectModelCatalog()
+        const selection = normalizeSavedSelection(bridge.selection, groups)
+        if (groups.length > 0 && !sameSelection(selection, bridge.selection)) {
+          bridge.selection = { ...selection }
+          bridge.provider = selection.provider
+          bridge.model = selection.model
+          persistSelection(selection)
+          applySelection(bridge.agent)
+        }
+        sendJson(res, 200, { ok: true, selection: readSelection(), groups })
+      } catch (error) {
+        sendJson(res, 503, { ok: false, error: failureMessage(error) })
+      }
+      return
+    }
+
+    if (req.method === 'POST' && url.pathname === '/selection') {
+      let body
+      try {
+        body = await readBody(req)
+      } catch (error) {
+        sendJson(res, error?.status === 413 ? 413 : 400, { ok: false, error: failureMessage(error) })
+        return
+      }
+      if (bridge.busy) {
+        sendJson(res, 409, { ok: false, error: 'Stop the current reply before changing the model or effort.' })
+        return
+      }
+      try {
+        const groups = await collectModelCatalog()
+        const selection = selectionFromCatalog(body, groups)
+        bridge.selection = { ...selection }
+        bridge.provider = selection.provider
+        bridge.model = selection.model
+        persistSelection(selection)
+        applySelection(bridge.agent)
+        sendJson(res, 200, { ok: true, selection: readSelection() })
+      } catch (error) {
+        sendJson(res, 400, { ok: false, error: failureMessage(error) })
+      }
       return
     }
 

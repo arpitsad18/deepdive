@@ -11,6 +11,14 @@ const stage = document.getElementById('stage')
 const inputCloud = document.getElementById('inputCloud')
 const promptEl = document.getElementById('prompt')
 const inputError = document.getElementById('inputError')
+const stopButton = document.getElementById('stopButton')
+const enterHint = document.getElementById('enterHint')
+const settingsButton = document.getElementById('settingsButton')
+const settingsPanel = document.getElementById('settingsPanel')
+const settingsClose = document.getElementById('settingsClose')
+const modelSelect = document.getElementById('modelSelect')
+const effortOptionsEl = document.getElementById('effortOptions')
+const settingsNote = document.getElementById('settingsNote')
 const petHit = document.getElementById('petHit')
 const mascot = document.getElementById('whale')
 const helperLeft = document.getElementById('helperLeft')
@@ -47,6 +55,12 @@ const state = {
   lastActivity: Date.now(),
   currentWhaleState: '',
   lastPulseAt: 0,
+  cancelling: false,
+  settingsOpen: false,
+  settingsLoading: false,
+  settingsSaving: false,
+  settingsError: null,
+  settingsData: null,
 }
 
 let dwellTimer
@@ -55,6 +69,9 @@ let idleTimer
 let happyTimer
 let errorTimer
 let pokeTimer
+let lastBusyUi = null
+let lastSettingsBusy = null
+let settingsLoadToken = 0
 
 function callMascot(method, ...args) {
   if (mascot !== null && typeof mascot[method] === 'function') return mascot[method](...args)
@@ -98,7 +115,38 @@ function syncTeamVisual() {
   }
 }
 
+function assistantBusy() {
+  return state.thinking || state.replying
+}
+
+/** Keep the small inline controls truthful to the current bridge state. */
+function refreshControls() {
+  const busy = assistantBusy()
+  const uiBusy = busy || state.sending
+  if (uiBusy !== lastBusyUi) {
+    lastBusyUi = uiBusy
+    stage.classList.toggle('is-busy', uiBusy)
+  }
+  if (enterHint !== null) enterHint.hidden = uiBusy
+  if (stopButton !== null) {
+    stopButton.hidden = !busy
+    stopButton.disabled = state.cancelling === true
+    const label = state.cancelling ? 'Stopping response' : 'Stop response'
+    stopButton.setAttribute('aria-label', label)
+    stopButton.title = label
+  }
+  if (settingsButton !== null) {
+    settingsButton.classList.toggle('is-active', state.settingsOpen)
+    settingsButton.setAttribute('aria-expanded', state.settingsOpen ? 'true' : 'false')
+  }
+  if (state.settingsOpen && busy !== lastSettingsBusy) {
+    lastSettingsBusy = busy
+    if (typeof syncSettingsAvailability === 'function') syncSettingsAvailability()
+  }
+}
+
 function refreshWhale() {
+  refreshControls()
   syncTeamVisual()
   setWhaleState(computeWhaleState())
 }
@@ -143,6 +191,7 @@ function showInputError(message) {
   inputError.textContent = message
   stage.classList.add('is-input-error')
   showInput()
+  if (state.settingsOpen) positionSettingsPanel()
 }
 
 function autoResize() {
@@ -168,6 +217,10 @@ function cancelDwellFocus() {
 
 function hideInput({ force = false } = {}) {
   if (!state.inputVisible) return
+  if (state.settingsOpen) {
+    if (!force) return
+    closeSettings({ refocus: false })
+  }
   if (!force && promptEl.value.trim() !== '') return
   cancelDwellFocus()
   clearTimeout(hideTimer)
@@ -205,8 +258,10 @@ async function focusPrompt() {
 }
 
 function scheduleHide(delay = HIDE_GRACE_MS) {
+  if (state.settingsOpen) return
   clearTimeout(hideTimer)
   hideTimer = setTimeout(() => {
+    if (state.settingsOpen) return
     if (state.hoverPet || state.hoverInput) return
     if (state.inputFocused && promptEl.value.trim() !== '') return
     hideInput({ force: true })
@@ -266,12 +321,298 @@ function onInputLeave() {
   refreshWhale()
 }
 
+function setSettingsNote(text, isError = false) {
+  if (settingsNote === null) return
+  settingsNote.textContent = text
+  settingsNote.classList.toggle('is-error', isError)
+}
+
+function syncSettingsAvailability() {
+  if (!state.settingsOpen || settingsPanel === null) return
+  const busy = assistantBusy()
+  const disabled = busy || state.settingsSaving || state.settingsLoading
+  for (const button of settingsPanel.querySelectorAll('button[data-setting-choice]')) {
+    button.disabled = disabled
+  }
+  const data = state.settingsData
+  const hasModels = data !== null && Array.isArray(data.groups) && data.groups.length > 0
+  if (modelSelect !== null) modelSelect.disabled = disabled || !hasModels
+  if (state.settingsError !== null) {
+    setSettingsNote(state.settingsError, true)
+  } else if (state.settingsLoading) {
+    setSettingsNote('Loading models from Harness…')
+  } else if (state.settingsSaving) {
+    setSettingsNote('Saving…')
+  } else if (busy) {
+    setSettingsNote('Stop the current reply to change these.')
+  } else if (data !== null && !hasModels) {
+    setSettingsNote('No models are available right now.', true)
+  } else {
+    setSettingsNote('Changes apply to your next reply.')
+  }
+}
+
+function selectedSettingsModel(data) {
+  if (data === null || !Array.isArray(data.groups)) return undefined
+  const selection = data.selection ?? {}
+  const group = data.groups.find((candidate) => candidate.id === selection.provider)
+  return group?.models.find((model) => model.id === selection.model)
+}
+
+function chooseEffortForModel(model, selection) {
+  if (model === null || model === undefined || !Array.isArray(model.efforts) || model.efforts.length === 0) return undefined
+  const previous = typeof selection?.reasoningEffort === 'string' ? selection.reasoningEffort : ''
+  if (previous !== '' && model.efforts.some((effort) => effort.id === previous)) return previous
+  if (model.efforts.some((effort) => effort.id === 'off')) return 'off'
+  if (typeof model.defaultEffort === 'string' && model.efforts.some((effort) => effort.id === model.defaultEffort)) return model.defaultEffort
+  return model.efforts[0].id
+}
+
+function setSelectPlaceholder(text) {
+  if (modelSelect === null) return
+  const option = document.createElement('option')
+  option.value = ''
+  option.textContent = text
+  modelSelect.replaceChildren(option)
+  modelSelect.disabled = true
+}
+
+function renderSettings() {
+  if (settingsPanel === null || modelSelect === null || effortOptionsEl === null) return
+  const data = state.settingsData
+  effortOptionsEl.replaceChildren()
+  if (data === null) {
+    syncSettingsAvailability()
+    return
+  }
+  const groups = Array.isArray(data.groups) ? data.groups : []
+  const selection = data.selection ?? {}
+  if (groups.length === 0) {
+    setSelectPlaceholder('No models available')
+    const none = document.createElement('p')
+    none.className = 'settings-efforts__empty'
+    none.textContent = 'No effort options without an available model.'
+    effortOptionsEl.append(none)
+    syncSettingsAvailability()
+    return
+  }
+  modelSelect.replaceChildren()
+  for (const group of groups) {
+    if (group === null || typeof group !== 'object' || !Array.isArray(group.models) || group.models.length === 0) continue
+    const optgroup = document.createElement('optgroup')
+    optgroup.label = typeof group.name === 'string' && group.name !== '' ? group.name : group.id
+    for (const model of group.models) {
+      if (model === null || typeof model !== 'object' || typeof model.id !== 'string') continue
+      const option = document.createElement('option')
+      option.value = model.id
+      option.dataset.provider = group.id
+      option.dataset.model = model.id
+      option.textContent = typeof model.name === 'string' && model.name !== '' ? model.name : model.id
+      if (typeof model.description === 'string' && model.description !== '') option.title = model.description
+      optgroup.append(option)
+    }
+    if (optgroup.children.length > 0) modelSelect.append(optgroup)
+  }
+  let selectedIndex = -1
+  for (let index = 0; index < modelSelect.options.length; index += 1) {
+    const option = modelSelect.options[index]
+    if (option.dataset.provider === selection.provider && option.dataset.model === selection.model) {
+      selectedIndex = index
+      break
+    }
+  }
+  if (selectedIndex >= 0) modelSelect.selectedIndex = selectedIndex
+
+  const selected = selectedSettingsModel(data)
+  modelSelect.title = selected?.description || 'Model'
+  if (selected !== undefined && selected.efforts.length > 0) {
+    for (const effort of selected.efforts) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'settings-effort'
+      button.setAttribute('role', 'radio')
+      button.setAttribute('aria-checked', selection.reasoningEffort === effort.id ? 'true' : 'false')
+      button.dataset.effort = effort.id
+      button.dataset.settingChoice = 'true'
+      button.textContent = effort.name
+      button.title = `${effort.name} reasoning effort`
+      button.addEventListener('click', () => {
+        void changeSelection(selection.provider, selection.model, effort.id)
+      })
+      effortOptionsEl.append(button)
+    }
+  } else {
+    const empty = document.createElement('p')
+    empty.className = 'settings-efforts__empty'
+    empty.textContent = selected === undefined
+      ? 'Choose a model to see its effort options.'
+      : 'This model has no reasoning-effort options.'
+    effortOptionsEl.append(empty)
+  }
+  syncSettingsAvailability()
+}
+
+function onModelSelectChange() {
+  if (state.settingsLoading || state.settingsSaving || modelSelect === null) return
+  const option = modelSelect.selectedOptions?.[0]
+  if (option === undefined || option.value === '') return
+  const provider = option.dataset.provider
+  const modelId = option.dataset.model
+  const data = state.settingsData
+  if (data === null || !Array.isArray(data.groups)) return
+  const group = data.groups.find((candidate) => candidate.id === provider)
+  const model = group?.models.find((candidate) => candidate.id === modelId)
+  if (group === undefined || model === undefined) return
+  const effort = chooseEffortForModel(model, data.selection)
+  void changeSelection(group.id, model.id, effort)
+}
+
+async function changeSelection(provider, model, reasoningEffort) {
+  if (state.settingsSaving || state.settingsLoading) return
+  if (assistantBusy()) {
+    syncSettingsAvailability()
+    return
+  }
+  const data = state.settingsData
+  if (data === null) return
+  const current = data.selection ?? {}
+  const next = { provider, model, ...(reasoningEffort === undefined ? {} : { reasoningEffort }) }
+  if (current.provider === next.provider && current.model === next.model
+    && (current.reasoningEffort ?? undefined) === (next.reasoningEffort ?? undefined)) {
+    syncSettingsAvailability()
+    return
+  }
+  state.settingsSaving = true
+  state.settingsError = null
+  touchActivity()
+  syncSettingsAvailability()
+  let result
+  try {
+    result = await api.setSelection(next)
+  } catch (error) {
+    result = { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+  state.settingsSaving = false
+  if (!state.settingsOpen) return
+  if (result !== null && typeof result === 'object' && result.ok === true && result.selection !== undefined) {
+    state.settingsData = { ...data, selection: result.selection }
+    state.settingsError = null
+    renderSettings()
+  } else {
+    state.settingsError = result?.error || 'Could not change the model or effort.'
+    renderSettings()
+  }
+}
+
+async function loadSettings() {
+  const token = ++settingsLoadToken
+  state.settingsLoading = true
+  state.settingsError = null
+  state.settingsData = null
+  setSelectPlaceholder('Loading models…')
+  if (effortOptionsEl !== null) effortOptionsEl.replaceChildren()
+  syncSettingsAvailability()
+  let result
+  try {
+    result = await api.getControlOptions()
+  } catch (error) {
+    result = { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+  if (token !== settingsLoadToken || !state.settingsOpen) return
+  state.settingsLoading = false
+  if (result !== null && typeof result === 'object' && result.ok === true) {
+    state.settingsData = {
+      selection: result.selection ?? {},
+      groups: Array.isArray(result.groups) ? result.groups : [],
+    }
+    state.settingsError = null
+    renderSettings()
+  } else {
+    state.settingsData = null
+    state.settingsError = result?.error || 'Could not load models from DeepSeek Harness.'
+    setSelectPlaceholder('Models unavailable')
+    if (effortOptionsEl !== null) effortOptionsEl.replaceChildren()
+    syncSettingsAvailability()
+  }
+}
+
+function positionSettingsPanel() {
+  if (settingsPanel === null || inputCloud === null) return
+  const stageRect = stage.getBoundingClientRect()
+  const inputRect = inputCloud.getBoundingClientRect()
+  if (stageRect.height === 0) return
+  const top = Math.max(72, Math.round(inputRect.bottom - stageRect.top + 8))
+  settingsPanel.style.top = `${top}px`
+  settingsPanel.style.maxHeight = `${Math.max(120, Math.round(stageRect.height - top - 8))}px`
+}
+
+function openSettings() {
+  if (state.settingsOpen) return
+  clearTimeout(hideTimer)
+  cancelDwellFocus()
+  showInput()
+  touchActivity()
+  state.settingsOpen = true
+  lastSettingsBusy = assistantBusy()
+  state.settingsError = null
+  state.settingsData = null
+  if (settingsPanel !== null) {
+    positionSettingsPanel()
+    settingsPanel.hidden = false
+  }
+  stage.classList.add('is-settings-open')
+  if (settingsButton !== null) {
+    settingsButton.classList.add('is-active')
+    settingsButton.setAttribute('aria-expanded', 'true')
+  }
+  refreshWhale()
+  void loadSettings()
+  api.qaMark?.({ type: 'settings-open', busy: assistantBusy() })
+}
+
+function closeSettings({ refocus = false } = {}) {
+  if (!state.settingsOpen) return
+  settingsLoadToken += 1
+  state.settingsOpen = false
+  state.settingsLoading = false
+  state.settingsSaving = false
+  state.settingsError = null
+  if (settingsPanel !== null) settingsPanel.hidden = true
+  stage.classList.remove('is-settings-open')
+  if (settingsButton !== null) {
+    settingsButton.classList.remove('is-active')
+    settingsButton.setAttribute('aria-expanded', 'false')
+  }
+  refreshWhale()
+  api.qaMark?.({ type: 'settings-close', refocus })
+  if (refocus && state.inputVisible) void focusPrompt()
+}
+
+async function stopResponse() {
+  if (state.cancelling || !assistantBusy()) return
+  state.cancelling = true
+  touchActivity()
+  refreshWhale()
+  api.qaMark?.({ type: 'stop', cancelling: true })
+  let result
+  try {
+    result = await api.cancelResponse()
+  } catch {
+    result = { ok: false }
+  }
+  state.cancelling = false
+  api.qaMark?.({ type: 'stop', cancelling: false, ok: result !== null && result !== undefined && result.ok === true })
+  if (result === null || result === undefined || result.ok !== true) {
+    showInputError('Could not stop that reply. Try again in a moment.')
+  }
+  refreshWhale()
+}
+
 async function submitPrompt() {
   const text = promptEl.value.trim()
   if (text === '' || state.sending) return
 
   state.sending = true
-  stage.classList.add('is-busy')
   clearInputError()
   state.happyUntil = 0
   state.errorUntil = 0
@@ -292,7 +633,7 @@ async function submitPrompt() {
   }
 
   state.sending = false
-  stage.classList.remove('is-busy')
+  refreshWhale()
   if (result === null || result === undefined || result.ok !== true) {
     state.activityKind = null
     state.thinking = false
@@ -426,6 +767,10 @@ function handleBridgeStatus(status) {
 function onKeyDown(event) {
   if (event.key === 'Escape') {
     event.preventDefault()
+    if (state.settingsOpen) {
+      closeSettings({ refocus: true })
+      return
+    }
     hideInput({ force: true })
     if (document.activeElement === promptEl) promptEl.blur()
     return
@@ -468,6 +813,28 @@ function wireEvents() {
   petHit.addEventListener('pointerleave', onPetLeave)
   inputCloud.addEventListener('pointerenter', onInputEnter)
   inputCloud.addEventListener('pointerleave', onInputLeave)
+
+  stopButton?.addEventListener('click', (event) => {
+    event.stopPropagation()
+    void stopResponse()
+  })
+  settingsButton?.addEventListener('click', (event) => {
+    event.stopPropagation()
+    if (state.settingsOpen) closeSettings({ refocus: true })
+    else openSettings()
+  })
+  settingsClose?.addEventListener('click', (event) => {
+    event.stopPropagation()
+    closeSettings({ refocus: true })
+  })
+  modelSelect?.addEventListener('change', onModelSelectChange)
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && state.settingsOpen) {
+      event.preventDefault()
+      event.stopPropagation()
+      closeSettings({ refocus: true })
+    }
+  })
 
   petHit.addEventListener('click', (event) => {
     if (event.button !== 0) return

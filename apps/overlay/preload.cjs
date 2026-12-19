@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld('deepdive', {
   onCursor: (callback) => subscribe('cursor', callback),
   sendMessage: (text) => ipcRenderer.invoke('bridge:send', text),
   cancelResponse: () => ipcRenderer.invoke('bridge:cancel'),
+  getControlOptions: () => ipcRenderer.invoke('controls:get'),
+  setSelection: (selection) => ipcRenderer.invoke('controls:set', selection),
   focusPet: () => ipcRenderer.invoke('pet:focus'),
   blurPet: () => ipcRenderer.invoke('pet:blur'),
   showMenu: () => ipcRenderer.invoke('pet:menu'),
